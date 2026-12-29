@@ -51,7 +51,7 @@ const ty=(lat,z)=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z;
 const lonOf=(x,z)=>x/2**z*360-180;
 const latOf=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
 
-const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const R=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
 const S=new THREE.Scene();S.background=new THREE.Color(0xa9c4d6);S.fog=new THREE.Fog(0xa9c4d6,250,1400);
 const C=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.5,3000);
 addEventListener('resize',()=>{C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
@@ -69,11 +69,18 @@ function px(X,Y){const d=dem.get(Math.floor(X/256)+'/'+Math.floor(Y/256));if(!d)
 function ground(x,z){const lon=LON0+x/KX,lat=LAT0-z/KZ,X=tx(lon,DZ)*256-.5,Y=ty(lat,DZ)*256-.5,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j;
  return (px(i,j)*(1-fx)+px(i+1,j)*fx)*(1-fy)+(px(i,j+1)*(1-fx)+px(i+1,j+1)*fx)*fy}
 
+// keep the terrain under every nearby road so it can never poke through
+function carved(x,z){const gy=ground(x,z);let cap=Infinity,fill=-Infinity;
+ for(const s of grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[]){const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1))),d=Math.hypot(x-s.a.x-dx*t,z-s.a.z-dz*t),y=s.a.y+(s.b.y-s.a.y)*t,half=s.w/2;
+  if(d<half+9)cap=Math.min(cap,y-.6);else if(d<half+22)cap=Math.min(cap,y-.6+(d-half-9)*.8);
+  if(d<half+9&&y-gy<3.5)fill=Math.max(fill,y-.6)}
+ return Math.min(Math.max(gy,fill),cap)}
+
 // ---------- aerial imagery draped on terrain ----------
 function buildTerrain(){const Z=17;
  for(let X=Math.floor(tx(BBOX.w,Z));X<=Math.floor(tx(BBOX.e,Z));X++)for(let Y=Math.floor(ty(BBOX.n,Z));Y<=Math.floor(ty(BBOX.s,Z));Y++){
-  const N=16,g=new THREE.PlaneGeometry(1,1,N,N),p=g.attributes.position,uv=g.attributes.uv;
-  for(let i=0;i<p.count;i++){const u=uv.getX(i),v=uv.getY(i),[x,z]=toXZ(latOf(Y+1-v,Z),lonOf(X+u,Z));p.setXYZ(i,x,ground(x,z),z)}
+  const N=48,g=new THREE.PlaneGeometry(1,1,N,N),p=g.attributes.position,uv=g.attributes.uv;
+  for(let i=0;i<p.count;i++){const u=uv.getX(i),v=uv.getY(i),[x,z]=toXZ(latOf(Y+1-v,Z),lonOf(X+u,Z));p.setXYZ(i,x,carved(x,z),z)}
   g.computeVertexNormals();
   const c=document.createElement('canvas');c.width=c.height=512;const k=c.getContext('2d');k.fillStyle='#6d7a70';k.fillRect(0,0,512,512);
   const t=new THREE.CanvasTexture(c);t.anisotropy=R.capabilities.getMaxAnisotropy();
@@ -104,6 +111,7 @@ function buildRoads(els){
   w.ids=w.nodes;w.geometry.forEach((g,i)=>{const id=w.ids[i];let n=nodes.get(id);const[x,z]=toXZ(g.lat,g.lon);if(!n){n={x,z,y:ground(x,z)+.25,lift:0,nb:[]};nodes.set(id,n)}
    if(i>0&&i<w.ids.length-1)n.lift=Math.max(n.lift,lift)})}
  for(const w of ways)for(let i=1;i<w.ids.length;i++){const a=nodes.get(w.ids[i-1]),b=nodes.get(w.ids[i]);a.nb.push(b);b.nb.push(a)}
+ for(let k=0;k<12;k++){const next=[...nodes.values()].map(n=>n.nb.length<2?n.y:n.y*.4+n.nb.reduce((q,m)=>q+m.y,0)/n.nb.length*.6);let i=0;for(const n of nodes.values())n.y=next[i++]}
  // raise bridge nodes, then limit slope to 7% so ramps are smooth
  for(const n of nodes.values())n.y+=n.lift;
  const queue=[...nodes.values()];
@@ -115,7 +123,7 @@ function buildRoads(els){
  for(const w of ways){const t=w.tags,width=Math.max(WIDTH[t.highway]||7,(+t.lanes||0)*3.4);let since=0;
   for(let i=1;i<w.ids.length;i++){const A=nodes.get(w.ids[i-1]),B=nodes.get(w.ids[i]),len=Math.hypot(B.x-A.x,B.z-A.z),steps=Math.ceil(len/8)||1;
    let prev=A;for(let k=1;k<=steps;k++){const f=k/steps,x=A.x+(B.x-A.x)*f,z=A.z+(B.z-A.z)*f,line_y=A.y+(B.y-A.y)*f;
-    const cur={x,z,y:Math.max(line_y,ground(x,z)+.25)};
+    const cur={x,z,y:line_y};
     const s={a:prev,b:cur,w:width,name:t.name||t.ref||'',hw:t.highway};segs.push(s);
     quad(road,prev,cur,0,width,0);if(width>=10){quad(line,prev,cur,0,.22,.06);for(const e of[-1,1])quad(line,prev,cur,e*(width/2-.4),.16,.06)}
     since+=len/steps;const gy=ground(x,z);if(cur.y-gy>4&&since>24){since=0;pillars.push([x,gy,z,cur.y-gy])}
@@ -229,7 +237,7 @@ requestAnimationFrame(loop);
   $('p').textContent='載入基隆地形…';await loadDem();
   $('p').textContent='載入道路與建物…（第一次約需半分鐘）';const osm=await loadOSM();
   $('p').textContent='蓋房子中…';await new Promise(r=>setTimeout(r,30));
-  buildTerrain();buildRoads(osm.elements);buildBuildings(osm.elements);buildLandmarks();
+  buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements);buildLandmarks();
   spawn=findSpawn();ready=true;reset();
   $('p').innerHTML='從國道下來，開到海洋廣場，再到廟口。<br>手機按下方按鈕，電腦用方向鍵或 WASD。'+(dem.size?'':'<br><small>地形載入失敗，先以平地顯示。</small>');
   $('start').disabled=false}catch(e){console.error(e);$('p').textContent='地圖資料載入失敗，伺服器可能忙碌。';$('start').textContent='重新載入';$('start').disabled=false}})();
