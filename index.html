@@ -266,10 +266,15 @@ const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0xdbe9f2
 
 // ---------- game ----------
 let x=0,z=0,y=0,a=0,v=0,g=0,t=0,run=false,view=0,result='',ready=false,spawn;const key={};
-function findSpawn(){const hw=segs.filter(s=>s.hw=='motorway');const pool=hw.length?hw:segs;
- let s=pool.reduce((p,q)=>q.a.x<p.a.x?q:p);const goal=goals[0];
- const d1=Math.hypot(s.a.x-goal.x,s.a.z-goal.z),d2=Math.hypot(s.b.x-goal.x,s.b.z-goal.z);const[p,q]=d1>d2?[s.a,s.b]:[s.b,s.a];
- return{x:p.x,z:p.z,y:p.y,a:Math.atan2(q.x-p.x,q.z-p.z)}}
+// start on the inbound carriageway: a freeway point that reaches the first goal *with* the one-way flow
+function findSpawn(){const goal=goals[0],k=p=>Math.round(p.x*10)+','+Math.round(p.z*10),back=new Map();
+ const link=(to,from)=>{if(!back.has(k(to)))back.set(k(to),[]);back.get(k(to)).push(from)};
+ for(const s of segs){link(s.b,s.a);if(!s.way.one)link(s.a,s.b)}
+ const q=segs.flatMap(s=>[s.a,s.b]).filter(p=>Math.hypot(p.x-goal.x,p.z-goal.z)<12),seen=new Set(q.map(k));
+ for(let h=0;h<q.length;h++)for(const p of back.get(k(q[h]))||[])if(!seen.has(k(p))){seen.add(k(p));q.push(p)}
+ const far=p=>Math.hypot(p.x-goal.x,p.z-goal.z),ok=segs.filter(s=>seen.has(k(s.b)));
+ const hw=ok.filter(s=>s.hw=='motorway'),s=(hw.length?hw:ok.length?ok:segs).reduce((m,c)=>far(c.a)>far(m.a)?c:m);
+ return{x:s.a.x,z:s.a.z,y:s.a.y,a:Math.atan2(s.b.x-s.a.x,s.b.z-s.a.z)}}
 function reset(){({x,z,y,a}=spawn);v=0;g=0;t=0;car.position.set(x,y,z);C.position.set(x-Math.sin(a)*10,y+5,z-Math.cos(a)*10)}
 const KEYS={ArrowUp:'u',w:'u',ArrowDown:'d',s:'d',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'};
 for(const e of['keydown','keyup'])addEventListener(e,ev=>{const k=KEYS[ev.key]||KEYS[ev.key.toLowerCase()];if(k){key[k]=e=='keydown';ev.preventDefault()}});
