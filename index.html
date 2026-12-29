@@ -119,7 +119,7 @@ function buildRoads(els){
  // street level follows the (smoothed) terrain; only bridges and freeway ramps may leave it
  for(const n of nodes.values())n.y=n.g;
  for(let k=0;k<10;k++){const next=[...nodes.values()].map(n=>n.nb.length<2?n.y:n.y*.4+n.nb.reduce((q,m)=>q+m[0].y,0)/n.nb.length*.6);let i=0;for(const n of nodes.values())n.y=next[i++]}
- for(const n of nodes.values())if(!n.street&&n.lift)n.y+=n.lift;
+ for(const n of nodes.values()){n.y=Math.max(n.g-2,Math.min(n.g+1.2,n.y));if(!n.street&&n.lift)n.y+=n.lift}
  const spread=(start,fn)=>{const q=[...start];for(let h=0;h<q.length&&h<200000;h++){const n=q[h];for(const[m,d,ramp]of n.nb){if(!ramp||m.street)continue;const v=fn(n,m,d);if(v!=null){m.y=v;q.push(m)}}}};
  spread([...nodes.values()],(n,m,d)=>m.y<n.y-.07*d-.05?n.y-.07*d:null);
  spread([...nodes.values()].filter(n=>n.street),(n,m,d)=>m.y>n.y+.09*d+.05?n.y+.09*d:null);
@@ -141,7 +141,7 @@ function buildRoads(els){
     quad(road,p,c,0,W,0);run+=l;lamp+=l;post+=l;pier+=l;named+=l;
     const c0=Math.floor(Math.min(p.x,c.x)/CELL)-1,c1=Math.floor(Math.max(p.x,c.x)/CELL)+1,d0=Math.floor(Math.min(p.z,c.z)/CELL)-1,d1=Math.floor(Math.max(p.z,c.z)/CELL)+1;
     for(let u=c0;u<=c1;u++)for(let v=d0;v<=d1;v++){const key=u+','+v;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(s)}
-    const high=p.y-ground(p.x,p.z)>3.5;
+    const high=w.ramp&&p.y-ground(p.x,p.z)>3.5;
     if(mid>clearA&&mid<len-clearB){
      for(const e of[-1,1])quad(free?white:W>7?white:yellow,p,c,e*(W/2-.35),.15,.07);
      const split=w.one?0:w.lanes/2;
