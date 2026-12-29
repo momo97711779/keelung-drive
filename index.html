@@ -100,7 +100,7 @@ function buildTerrain(){const Z=17;
 // ---------- map data ----------
 async function loadOSM(){
  const b=`${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e}`;
- const q=`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|unclassified|residential)$"](${b});way["building"](${b});node["highway"="traffic_signals"](${b}););out body geom;`;
+ const q=`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|unclassified|residential)$"](${b});way["building"](${b});way["natural"="coastline"](${b});node["highway"="traffic_signals"](${b}););out body geom;`;
  const key='https://cache.local/osm?'+encodeURIComponent(q);
  try{const hit=await(await caches.open('kl')).match(key);if(hit)return await hit.json()}catch{}
  for(const u of['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){
@@ -271,6 +271,25 @@ function buildBuildings(els){
   if(h<30&&e.id%3==0){const c=pts.reduce((q,p)=>[q[0]+p[0]/pts.length,q[1]+p[1]/pts.length],[0,0]);tanks.push([c[0],top+1.1,c[1]])}}
  for(const m of[...styles,ground_,...vs,...tiles.values()]){if(!m.pos.length)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(m.pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.uv,2));g.computeVertexNormals();S.add(new THREE.Mesh(g,m.mat))}
  instances(new THREE.CylinderGeometry(.9,.9,1.8,10),0xcfd5d8,tanks)}
+// Open data misses many of the street-front houses, so line empty city frontage with shophouses
+function fillFrontage(els){
+ const toLL=(x,z)=>({lat:LAT0-z/KZ,lon:LON0+x/KX}),occ=new Set(),cell=(x,z)=>Math.floor(x/3)+','+Math.floor(z/3);
+ const inside=(pt,poly)=>{let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>pt[1])!=(b[1]>pt[1])&&pt[0]<(b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+ for(const e of els){if(!e.tags?.building||!e.geometry)continue;const p=e.geometry.map(g=>toXZ(g.lat,g.lon)),xs=p.map(q=>q[0]),zs=p.map(q=>q[1]);
+  for(let x=Math.floor(Math.min(...xs)/3)*3;x<=Math.max(...xs)+3;x+=3)for(let z=Math.floor(Math.min(...zs)/3)*3;z<=Math.max(...zs)+3;z+=3)if(inside([x+1.5,z+1.5],p))occ.add(cell(x+1.5,z+1.5))}
+ const coast=[];for(const e of els)if(e.tags?.natural=='coastline'&&e.geometry){const p=e.geometry.map(g=>toXZ(g.lat,g.lon));for(let i=1;i<p.length;i++)coast.push([p[i-1],p[i]])}
+ // OSM coastlines keep land on the left of the drawing direction
+ const wet=(x,z)=>{let best=1e9,w=false;for(const[a,b]of coast){const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1))),d=Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);if(d<best){best=d;w=dx*(z-a[1])-dz*(x-a[0])>0}}return w||best<16};
+ const out=[];let id=1;
+ for(const s of segs){if(s.way.ramp||/^motorway/.test(s.hw))continue;const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,l=Math.hypot(dx,dz);if(l<2)continue;const d=[dx/l,dz/l];
+  for(const side of[-1,1])for(let m=0;m<l;m+=6){const off=s.w/2+2.6,at=(u,v)=>[s.a.x+d[0]*u-d[1]*side*v,s.a.z+d[1]*u+d[0]*side*v];
+   const c=[at(m,off),at(m+5.6,off),at(m+5.6,off+9),at(m,off+9)],mid=at(m+2.8,off+4.5);
+   if(ground(...mid)>7)continue;
+   const probes=[...c,mid,at(m+2.8,off),at(m+2.8,off+9),at(m,off+4.5),at(m+5.6,off+4.5)];
+   if(probes.some(q=>occ.has(cell(...q))||near(q[0],q[1]).o<1.8)||wet(...mid))continue;
+   for(let u=0;u<=5.6;u+=1.4)for(let v=0;v<=9;v+=1.5)occ.add(cell(...at(m+u,off+v)));
+   const g=c.map(q=>toLL(...q));g.push(g[0]);id+=7;out.push({id,tags:{building:'yes','building:levels':String(3+id%3)},geometry:g})}}
+ return out}
 function instances(geo,color,list){if(!list.length)return;const m=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color}),list.length),o=new THREE.Object3D();
  list.forEach((p,i)=>{o.position.set(p[0],p[1],p[2]);o.updateMatrix();m.setMatrixAt(i,o.matrix)});S.add(m)}
 
@@ -363,7 +382,7 @@ requestAnimationFrame(loop);
   $('p').textContent='載入基隆地形…';await loadDem();
   $('p').textContent='載入道路與建物…（第一次約需半分鐘）';const osm=await loadOSM();
   $('p').textContent='蓋房子中…';await new Promise(r=>setTimeout(r,30));
-  flattenDem();buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements);buildLandmarks();
+  flattenDem();buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements.concat(fillFrontage(osm.elements)));buildLandmarks();
   spawn=findSpawn();ready=true;reset();
   $('p').innerHTML='從國道下來，開到海洋廣場，再到廟口。<br>手機按下方按鈕，電腦用方向鍵或 WASD。'+(dem.size?'':'<br><small>地形載入失敗，先以平地顯示。</small>');
   $('start').disabled=false}catch(e){console.error(e);$('p').textContent='地圖資料載入失敗，伺服器可能忙碌。';$('start').textContent='重新載入';$('start').disabled=false}})();
