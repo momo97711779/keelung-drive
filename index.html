@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>開進基隆</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#9fb4c0;font-family:system-ui,"Noto Sans TC",sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+.box{position:fixed;background:rgba(12,24,32,.72);border-radius:12px;padding:8px 12px}
+#top{left:10px;top:10px;max-width:58vw}#goal{font-weight:700}#info{font-size:13px;opacity:.85}
+#spd{right:10px;top:10px;text-align:right}#spd b{font-size:28px}
+#map{position:fixed;right:10px;top:74px;width:130px;height:130px;border-radius:65px;background:rgba(12,24,32,.72)}
+button{font:700 16px system-ui,sans-serif;color:#fff;background:rgba(12,24,32,.66);border:1px solid rgba(255,255,255,.35);border-radius:14px;touch-action:none}
+button.on{background:#e8902a}
+.pad{position:fixed;bottom:30px;width:70px;height:70px;font-size:24px}
+#bl{left:12px}#br{left:92px}#bb{right:92px}#bg{right:12px}
+#tools{position:fixed;left:10px;top:74px;display:flex;flex-direction:column;gap:6px}
+#tools button{padding:7px 10px;font-size:13px}
+#panel{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,18,26,.6);padding:16px}
+#card{background:#10232f;border-radius:18px;padding:22px;max-width:340px;text-align:center}
+#card h1{margin:0 0 8px;font-size:30px}#card p{font-size:14px;line-height:1.7;opacity:.9}
+#card button{padding:12px 22px;margin:4px;background:#e8902a;border:0}
+#card button:disabled{opacity:.4}
+#credit{position:fixed;bottom:2px;left:0;right:0;text-align:center;font-size:10px;opacity:.85;text-shadow:0 0 3px #000}
+#credit a{color:#fff}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="box" id="top"><div id="goal"></div><div id="info"></div></div>
+<div class="box" id="spd"><b id="v">0</b> km/h</div>
+<canvas id="map" width="260" height="260"></canvas>
+<div id="tools"><button id="rainb">雨天：關</button><button id="cam">視角</button><button id="reset">重來</button></div>
+<button class="pad" id="bl">◀</button><button class="pad" id="br">▶</button>
+<button class="pad" id="bb">煞</button><button class="pad" id="bg">油</button>
+<div id="credit">道路與建物 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>　空照圖：內政部國土測繪中心　地形：AWS Terrain Tiles</div>
+<div id="panel"><div id="card">
+<h1 id="h">開進基隆</h1>
+<p id="p">載入中…</p>
+<button id="start" disabled>出發</button><button id="share" hidden>複製成績</button>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+const BBOX={s:25.1215,w:121.7270,n:25.1385,e:121.7480};
+const LAT0=(BBOX.s+BBOX.n)/2,LON0=(BBOX.w+BBOX.e)/2,KX=111320*Math.cos(LAT0*Math.PI/180),KZ=110750;
+const toXZ=(lat,lon)=>[(lon-LON0)*KX,(LAT0-lat)*KZ];
+const tx=(lon,z)=>(lon+180)/360*2**z;
+const ty=(lat,z)=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z;
+const lonOf=(x,z)=>x/2**z*360-180;
+const latOf=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
+
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const S=new THREE.Scene();S.background=new THREE.Color(0xa9c4d6);S.fog=new THREE.Fog(0xa9c4d6,250,1400);
+const C=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.5,3000);
+addEventListener('resize',()=>{C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
+S.add(new THREE.HemisphereLight(0xf2f7ff,0x556055,.85));const sun=new THREE.DirectionalLight(0xfff1dd,.55);sun.position.set(300,500,200);S.add(sun);
+
+const loadImg=src=>new Promise(res=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=()=>res(null);i.src=src});
+
+// ---------- terrain ----------
+const DZ=14,dem=new Map();
+async function loadDem(){const jobs=[];
+ for(let x=Math.floor(tx(BBOX.w,DZ))-1;x<=Math.floor(tx(BBOX.e,DZ))+1;x++)for(let y=Math.floor(ty(BBOX.n,DZ))-1;y<=Math.floor(ty(BBOX.s,DZ))+1;y++)
+  jobs.push(loadImg(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${DZ}/${x}/${y}.png`).then(i=>{if(!i)return;const c=document.createElement('canvas');c.width=c.height=256;const k=c.getContext('2d');k.drawImage(i,0,0);dem.set(x+'/'+y,k.getImageData(0,0,256,256).data)}));
+ await Promise.all(jobs)}
+function px(X,Y){const d=dem.get(Math.floor(X/256)+'/'+Math.floor(Y/256));if(!d)return 0;const i=((Y&255)*256+(X&255))*4;return Math.max(0,d[i]*256+d[i+1]+d[i+2]/256-32768)}
+function ground(x,z){const lon=LON0+x/KX,lat=LAT0-z/KZ,X=tx(lon,DZ)*256-.5,Y=ty(lat,DZ)*256-.5,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j;
+ return (px(i,j)*(1-fx)+px(i+1,j)*fx)*(1-fy)+(px(i,j+1)*(1-fx)+px(i+1,j+1)*fx)*fy}
+
+// ---------- aerial imagery draped on terrain ----------
+function buildTerrain(){const Z=17;
+ for(let X=Math.floor(tx(BBOX.w,Z));X<=Math.floor(tx(BBOX.e,Z));X++)for(let Y=Math.floor(ty(BBOX.n,Z));Y<=Math.floor(ty(BBOX.s,Z));Y++){
+  const N=16,g=new THREE.PlaneGeometry(1,1,N,N),p=g.attributes.position,uv=g.attributes.uv;
+  for(let i=0;i<p.count;i++){const u=uv.getX(i),v=uv.getY(i),[x,z]=toXZ(latOf(Y+1-v,Z),lonOf(X+u,Z));p.setXYZ(i,x,ground(x,z),z)}
+  g.computeVertexNormals();
+  const c=document.createElement('canvas');c.width=c.height=512;const k=c.getContext('2d');k.fillStyle='#6d7a70';k.fillRect(0,0,512,512);
+  const t=new THREE.CanvasTexture(c);t.anisotropy=R.capabilities.getMaxAnisotropy();
+  S.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:t,side:2})));
+  for(let a=0;a<2;a++)for(let b=0;b<2;b++)loadImg(`https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/18/${Y*2+b}/${X*2+a}`).then(i=>{if(i){k.drawImage(i,a*256,b*256,256,256);t.needsUpdate=true}})}}
+
+// ---------- map data ----------
+async function loadOSM(){
+ const b=`${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e}`;
+ const q=`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|unclassified|residential)$"](${b});way["building"](${b}););out body geom;`;
+ const key='https://cache.local/osm?'+encodeURIComponent(q);
+ try{const hit=await(await caches.open('kl')).match(key);if(hit)return await hit.json()}catch{}
+ for(const u of['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){
+  try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),45000);
+   const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:ac.signal});clearTimeout(tm);
+   if(!r.ok)continue;const text=await r.text(),j=JSON.parse(text);if(!j.elements||!j.elements.length)continue;
+   try{(await caches.open('kl')).put(key,new Response(text))}catch{}
+   return j}catch(e){console.warn(u,e)}}
+ throw new Error('osm')}
+
+// ---------- roads ----------
+const WIDTH={motorway:14,motorway_link:8,trunk:14,trunk_link:8,primary:13,primary_link:8,secondary:11,secondary_link:7,tertiary:10,unclassified:7,residential:7};
+const segs=[],grid=new Map(),CELL=40;
+function buildRoads(els){
+ const ways=els.filter(e=>e.type=='way'&&e.tags?.highway&&e.geometry&&!e.tags.tunnel);
+ const nodes=new Map();
+ for(const w of ways){const lift=w.tags.bridge?7*Math.max(1,+w.tags.layer||1):0;
+  w.ids=w.nodes;w.geometry.forEach((g,i)=>{const id=w.ids[i];let n=nodes.get(id);const[x,z]=toXZ(g.lat,g.lon);if(!n){n={x,z,y:ground(x,z)+.25,lift:0,nb:[]};nodes.set(id,n)}
+   if(i>0&&i<w.ids.length-1)n.lift=Math.max(n.lift,lift)})}
+ for(const w of ways)for(let i=1;i<w.ids.length;i++){const a=nodes.get(w.ids[i-1]),b=nodes.get(w.ids[i]);a.nb.push(b);b.nb.push(a)}
+ // raise bridge nodes, then limit slope to 7% so ramps are smooth
+ for(const n of nodes.values())n.y+=n.lift;
+ const queue=[...nodes.values()];
+ for(let h=0;h<queue.length&&h<200000;h++){const n=queue[h];for(const m of n.nb){const min=n.y-.07*Math.hypot(n.x-m.x,n.z-m.z);if(m.y<min-.05){m.y=min;queue.push(m)}}}
+ const road=[],line=[],pillars=[];
+ const quad=(arr,a,b,off,w,dy)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,nx=-dz/l,nz=dx/l;
+  const p=(q,s)=>[q.x+nx*(off+s*w/2),q.y+dy,q.z+nz*(off+s*w/2)];const A=p(a,-1),B=p(a,1),C_=p(b,-1),D=p(b,1);arr.push(...A,...B,...C_,...B,...D,...C_)};
+ const disc=(n,r,dy)=>{for(let i=0;i<12;i++){const p=i/12*Math.PI*2,q=(i+1)/12*Math.PI*2;road.push(n.x,n.y+dy,n.z,n.x+Math.cos(q)*r,n.y+dy,n.z+Math.sin(q)*r,n.x+Math.cos(p)*r,n.y+dy,n.z+Math.sin(p)*r)}};
+ for(const w of ways){const t=w.tags,width=Math.max(WIDTH[t.highway]||7,(+t.lanes||0)*3.4);let since=0;
+  for(let i=1;i<w.ids.length;i++){const A=nodes.get(w.ids[i-1]),B=nodes.get(w.ids[i]),len=Math.hypot(B.x-A.x,B.z-A.z),steps=Math.ceil(len/8)||1;
+   let prev=A;for(let k=1;k<=steps;k++){const f=k/steps,x=A.x+(B.x-A.x)*f,z=A.z+(B.z-A.z)*f,line_y=A.y+(B.y-A.y)*f;
+    const cur={x,z,y:Math.max(line_y,ground(x,z)+.25)};
+    const s={a:prev,b:cur,w:width,name:t.name||t.ref||'',hw:t.highway};segs.push(s);
+    quad(road,prev,cur,0,width,0);if(width>=10){quad(line,prev,cur,0,.22,.06);for(const e of[-1,1])quad(line,prev,cur,e*(width/2-.4),.16,.06)}
+    since+=len/steps;const gy=ground(x,z);if(cur.y-gy>4&&since>24){since=0;pillars.push([x,gy,z,cur.y-gy])}
+    const c0=Math.floor(Math.min(prev.x,cur.x)/CELL)-1,c1=Math.floor(Math.max(prev.x,cur.x)/CELL)+1,d0=Math.floor(Math.min(prev.z,cur.z)/CELL)-1,d1=Math.floor(Math.max(prev.z,cur.z)/CELL)+1;
+    for(let c=c0;c<=c1;c++)for(let d=d0;d<=d1;d++){const key=c+','+d;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(s)}
+    prev=cur}}
+  disc(nodes.get(w.ids[0]),width/2,-.01);disc(nodes.get(w.ids[w.ids.length-1]),width/2,-.01)}
+ const mesh=(arr,color)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,side:2})))};
+ mesh(road,0x44494f);mesh(line,0xe9e9e2);
+ const pm=new THREE.MeshLambertMaterial({color:0x9a9e9f});for(const[x,y,z,h]of pillars){const m=new THREE.Mesh(new THREE.BoxGeometry(2,h-.3,2),pm);m.position.set(x,y+(h-.3)/2,z);S.add(m)}}
+
+// ---------- buildings ----------
+function facade(base){const c=document.createElement('canvas');c.width=c.height=64;const k=c.getContext('2d');k.fillStyle=base;k.fillRect(0,0,64,64);
+ k.fillStyle='#4a5a66';for(const x of[6,38])k.fillRect(x,16,20,28);k.fillStyle='rgba(0,0,0,.18)';k.fillRect(0,56,64,8);
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+function buildBuildings(els){
+ const styles=['#d8cfc0','#c3c9c8','#b98570','#e3e0d8','#a9b7ac','#cbb89c'].map(c=>({pos:[],uv:[],roof:[],mat:new THREE.MeshLambertMaterial({map:facade(c),side:2})}));
+ for(const e of els){const t=e.tags;if(!t?.building||!e.geometry||e.geometry.length<4)continue;
+  const pts=e.geometry.slice(0,-1).map(g=>toXZ(g.lat,g.lon));
+  const h=parseFloat(t.height)||(parseFloat(t['building:levels'])||3+e.id%4)*3.2;
+  const base=Math.min(...pts.map(p=>ground(p[0],p[1]))),top=base+h,s=styles[e.id%styles.length];
+  let u=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]),u1=u+l/4,v=h/3.2;
+   s.pos.push(a[0],base,a[1],b[0],base,b[1],a[0],top,a[1], b[0],base,b[1],b[0],top,b[1],a[0],top,a[1]);
+   s.uv.push(u,0,u1,0,u,v, u1,0,u1,v,u,v);u=u1}
+  const v2=pts.map(p=>new THREE.Vector2(p[0],p[1]));
+  for(const f of THREE.ShapeUtils.triangulateShape(v2,[]))for(const i of f)s.roof.push(pts[i][0],top,pts[i][1])}
+ const roofMat=new THREE.MeshLambertMaterial({color:0x8d8f8c,side:2});
+ for(const s of styles){for(const[arr,uv,mat]of[[s.pos,s.uv,s.mat],[s.roof,null,roofMat]]){if(!arr.length)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));if(uv)g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();S.add(new THREE.Mesh(g,mat))}}}
+
+// ---------- nearest road ----------
+function near(x,z,y){let list=grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[],best=null;
+ const scan=l=>{for(const s of l){const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1)));const qx=s.a.x+dx*t,qz=s.a.z+dz*t,qy=s.a.y+(s.b.y-s.a.y)*t,d=Math.hypot(x-qx,z-qz),o=d-s.w/2;
+  // stay on the same deck: heavily penalise segments at a different height
+  const score=o+(y==null?0:Math.max(0,Math.abs(qy-y)-2.5)*20);
+  if(!best||score<best.score)best={score,o,d,qx,qz,y:qy,s}}};
+ scan(list);if(!best)scan(segs);return best}
+
+// ---------- landmarks ----------
+function sign(text,x,z,h,w,bg){const c=document.createElement('canvas');c.width=512;c.height=128;const k=c.getContext('2d');if(bg){k.fillStyle=bg;k.fillRect(0,0,512,128)}k.fillStyle='#fff';k.font='900 '+(bg?76:110)+'px sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText(text,256,68,500);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.position.set(x,ground(x,z)+h,z);s.scale.set(w,w/4,1);S.add(s);return s}
+const GOALS=[{n:'海洋廣場',at:[25.13175,121.74040]},{n:'基隆廟口',at:[25.12835,121.74340]}];
+let goals=[],ring,labels=[];
+function buildLandmarks(){
+ goals=GOALS.map(g=>{const[x,z]=toXZ(...g.at),n=near(x,z,ground(x,z));return{n:g.n,x:n.qx,z:n.qz,y:n.y}});
+ for(const g of goals)labels.push(sign(g.n,g.x,g.z,14,22,'#0f6e5c'));
+ const[hx,hz]=toXZ(25.1304,121.7362);sign('KEELUNG',hx,hz,22,130);
+ const m=goals[1],red=new THREE.MeshLambertMaterial({color:0xb3271e});
+ for(const k of[-1,1]){const p=new THREE.Mesh(new THREE.BoxGeometry(.8,7,.8),red);p.position.set(m.x+k*6,m.y+3.5,m.z);S.add(p)}
+ const beam=new THREE.Mesh(new THREE.BoxGeometry(13,1.6,1.2),red);beam.position.set(m.x,m.y+7,m.z);S.add(beam);
+ ring=new THREE.Mesh(new THREE.TorusGeometry(5,.5,8,32),new THREE.MeshBasicMaterial({color:0xffd23f}));S.add(ring)}
+
+// ---------- car ----------
+const car=new THREE.Group();car.rotation.order='YXZ';
+const part=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);car.add(m)};
+part(1.9,.6,4.3,0xf2b705,0,.75,0);part(1.75,.55,2.1,0x223440,0,1.3,-.25);part(1.8,.12,1.8,0xf2b705,0,1.63,-.3);
+for(const x of[-.95,.95])for(const z of[-1.4,1.4])part(.35,.68,.68,0x111111,x,.36,z);
+for(const x of[-.6,.6]){part(.4,.2,.08,0xffffcc,x,.8,2.17);part(.4,.2,.08,0xff2a2a,x,.8,-2.17)}S.add(car);
+
+// ---------- rain ----------
+const N=1500,rp=new Float32Array(N*6);for(let i=0;i<N;i++){const x=Math.random()*100-50,y=Math.random()*40,z=Math.random()*100-50;rp.set([x,y,z,x,y-1.4,z],i*6)}
+const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(rp,3));
+const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0xdbe9f2,transparent:true,opacity:.45}));rain.visible=false;S.add(rain);
+
+// ---------- game ----------
+let x=0,z=0,y=0,a=0,v=0,g=0,t=0,run=false,view=0,result='',ready=false,spawn;const key={};
+function findSpawn(){const hw=segs.filter(s=>s.hw=='motorway');const pool=hw.length?hw:segs;
+ let s=pool.reduce((p,q)=>q.a.x<p.a.x?q:p);const goal=goals[0];
+ const d1=Math.hypot(s.a.x-goal.x,s.a.z-goal.z),d2=Math.hypot(s.b.x-goal.x,s.b.z-goal.z);const[p,q]=d1>d2?[s.a,s.b]:[s.b,s.a];
+ return{x:p.x,z:p.z,y:p.y,a:Math.atan2(q.x-p.x,q.z-p.z)}}
+function reset(){({x,z,y,a}=spawn);v=0;g=0;t=0;car.position.set(x,y,z);C.position.set(x-Math.sin(a)*10,y+5,z-Math.cos(a)*10)}
+const KEYS={ArrowUp:'u',w:'u',ArrowDown:'d',s:'d',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'};
+for(const e of['keydown','keyup'])addEventListener(e,ev=>{const k=KEYS[ev.key]||KEYS[ev.key.toLowerCase()];if(k){key[k]=e=='keydown';ev.preventDefault()}});
+for(const[id,k]of[['bl','l'],['br','r'],['bg','u'],['bb','d']]){const b=$(id);b.onpointerdown=e=>{key[k]=true;b.classList.add('on');b.setPointerCapture(e.pointerId)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{key[k]=false;b.classList.remove('on')}}
+$('start').onclick=e=>{if(!ready)return location.reload();reset();run=true;$('panel').hidden=true;e.target.blur()};
+$('reset').onclick=e=>{if(ready){reset();run=true;$('panel').hidden=true}e.target.blur()};
+$('rainb').onclick=e=>{rain.visible=!rain.visible;e.target.textContent='雨天：'+(rain.visible?'開':'關');e.target.blur()};
+$('cam').onclick=e=>{view=(view+1)%3;e.target.blur()};
+$('share').onclick=async e=>{try{await navigator.clipboard.writeText(result+' '+location.href);e.target.textContent='已複製'}catch{$('p').textContent=result}};
+
+const mc=$('map').getContext('2d');
+function drawMap(){mc.clearRect(0,0,260,260);mc.save();mc.beginPath();mc.arc(130,130,130,0,7);mc.clip();mc.translate(130,130);mc.rotate(a-Math.PI);mc.scale(.7,.7);mc.translate(-x,-z);
+ mc.strokeStyle='#cfd8dc';mc.lineWidth=5;mc.beginPath();for(const s of segs){if(Math.abs(s.a.x-x)<280&&Math.abs(s.a.z-z)<280){mc.moveTo(s.a.x,s.a.z);mc.lineTo(s.b.x,s.b.z)}}mc.stroke();
+ const q=goals[g];if(q){mc.strokeStyle='#ffd23f';mc.lineWidth=4;mc.setLineDash([10,8]);mc.beginPath();mc.moveTo(x,z);mc.lineTo(q.x,q.z);mc.stroke();mc.setLineDash([])}
+ mc.restore();mc.fillStyle='#ff5a3c';mc.beginPath();mc.moveTo(130,115);mc.lineTo(140,142);mc.lineTo(120,142);mc.fill()}
+
+let last=performance.now();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!ready)return;
+ if(run){t+=dt;
+  if(key.u)v+=9*dt;if(key.d)v-=(v>0?22:7)*dt;v*=1-(key.u?.22:.5)*dt;v=Math.max(-7,Math.min(30,v));
+  const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Math.min(1,v/7))/(1+Math.abs(v)/28);
+  const steps=2;for(let i=0;i<steps;i++){x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
+   const n=near(x,z,y),max=Math.max(1,n.s.w/2-1);if(n.d>max){x=n.qx+(x-n.qx)*max/n.d;z=n.qz+(z-n.qz)*max/n.d;v*=1-.8*dt}
+   y=n.y}
+  const q=goals[g];if(q&&Math.hypot(x-q.x,z-q.z)<12&&Math.abs(y-q.y)<5){g++;if(g==goals.length){run=false;const s=t.toFixed(1);result=`我在「開進基隆」花 ${s} 秒，從國道一路開到廟口！`;$('h').textContent='抵達！';$('p').textContent=`成績 ${s} 秒`;$('start').textContent='再跑一次';$('share').hidden=false;$('share').textContent='複製成績';$('panel').hidden=false;for(const k in key)key[k]=false}}
+ }
+ const q=goals[g];ring.visible=!!q;if(q){ring.position.set(q.x,q.y+4,q.z);ring.rotation.y+=dt*2}
+ const n=near(x,z,y);
+ $('goal').textContent=q?`目標 ${g+1}/${goals.length}：${q.n}　${Math.round(Math.hypot(q.x-x,q.z-z))}m`:'完成！';
+ $('info').textContent=`${t.toFixed(1)} 秒　${n.s.name}`;$('v').textContent=Math.round(Math.abs(v)*3.6);
+ car.position.set(x,y,z);car.rotation.y=a;const front=near(x+Math.sin(a)*3,z+Math.cos(a)*3,y);car.rotation.x=-Math.atan2(front.y-y,3);
+ const[dist,high]=[[9,4],[20,11],[.2,1.7]][view];
+ const want=new THREE.Vector3(x-Math.sin(a)*dist,y+high,z-Math.cos(a)*dist);
+ view==2?C.position.copy(want):C.position.lerp(want,1-Math.pow(.002,dt));
+ car.visible=view!=2;C.lookAt(x+Math.sin(a)*10,y+1.3,z+Math.cos(a)*10);
+ for(const l of labels)l.visible=l.position.distanceTo(C.position)>45;
+ if(rain.visible){rain.position.set(x,y,z);for(let i=1;i<N*6;i+=6){let h=rp[i]-40*dt;if(h<0)h+=40;rp[i]=h;rp[i+3]=h-1.4}rg.attributes.position.needsUpdate=true}
+ drawMap();R.render(S,C)}
+requestAnimationFrame(loop);
+
+(async()=>{try{
+  $('p').textContent='載入基隆地形…';await loadDem();
+  $('p').textContent='載入道路與建物…（第一次約需半分鐘）';const osm=await loadOSM();
+  $('p').textContent='蓋房子中…';await new Promise(r=>setTimeout(r,30));
+  buildTerrain();buildRoads(osm.elements);buildBuildings(osm.elements);buildLandmarks();
+  spawn=findSpawn();ready=true;reset();
+  $('p').innerHTML='從國道下來，開到海洋廣場，再到廟口。<br>手機按下方按鈕，電腦用方向鍵或 WASD。'+(dem.size?'':'<br><small>地形載入失敗，先以平地顯示。</small>');
+  $('start').disabled=false}catch(e){console.error(e);$('p').textContent='地圖資料載入失敗，伺服器可能忙碌。';$('start').textContent='重新載入';$('start').disabled=false}})();
+</script>
+</body>
+</html>
