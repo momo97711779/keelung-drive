@@ -91,7 +91,7 @@ function buildTerrain(){const Z=17;
 // ---------- map data ----------
 async function loadOSM(){
  const b=`${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e}`;
- const q=`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|unclassified|residential)$"](${b});way["building"](${b}););out body geom;`;
+ const q=`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|unclassified|residential)$"](${b});way["building"](${b});node["highway"="traffic_signals"](${b}););out body geom;`;
  const key='https://cache.local/osm?'+encodeURIComponent(q);
  try{const hit=await(await caches.open('kl')).match(key);if(hit)return await hit.json()}catch{}
  for(const u of['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){
@@ -103,43 +103,98 @@ async function loadOSM(){
  throw new Error('osm')}
 
 // ---------- roads ----------
-const WIDTH={motorway:14,motorway_link:8,trunk:14,trunk_link:8,primary:13,primary_link:8,secondary:11,secondary_link:7,tertiary:10,unclassified:7,residential:7};
 const segs=[],grid=new Map(),CELL=40;
+const LANES={motorway:2,motorway_link:1,trunk:3,trunk_link:1,primary:3,primary_link:1,secondary:2,secondary_link:1,tertiary:2,unclassified:1,residential:1};
 function buildRoads(els){
  const ways=els.filter(e=>e.type=='way'&&e.tags?.highway&&e.geometry&&!e.tags.tunnel);
+ const signals=new Set(els.filter(e=>e.type=='node').map(e=>e.id));
  const nodes=new Map();
- for(const w of ways){const lift=w.tags.bridge?7*Math.max(1,+w.tags.layer||1):0;
-  w.ids=w.nodes;w.geometry.forEach((g,i)=>{const id=w.ids[i];let n=nodes.get(id);const[x,z]=toXZ(g.lat,g.lon);if(!n){n={x,z,y:ground(x,z)+.25,lift:0,nb:[]};nodes.set(id,n)}
-   if(i>0&&i<w.ids.length-1)n.lift=Math.max(n.lift,lift)})}
- for(const w of ways)for(let i=1;i<w.ids.length;i++){const a=nodes.get(w.ids[i-1]),b=nodes.get(w.ids[i]);a.nb.push(b);b.nb.push(a)}
- for(let k=0;k<12;k++){const next=[...nodes.values()].map(n=>n.nb.length<2?n.y:n.y*.4+n.nb.reduce((q,m)=>q+m.y,0)/n.nb.length*.6);let i=0;for(const n of nodes.values())n.y=next[i++]}
- // raise bridge nodes, then limit slope to 7% so ramps are smooth
- for(const n of nodes.values())n.y+=n.lift;
- const queue=[...nodes.values()];
- for(let h=0;h<queue.length&&h<200000;h++){const n=queue[h];for(const m of n.nb){const min=n.y-.07*Math.hypot(n.x-m.x,n.z-m.z);if(m.y<min-.05){m.y=min;queue.push(m)}}}
- const road=[],line=[],pillars=[],walk=[],poles=[],heads=[];let dash=0,lamp=0;
- const quad=(arr,a,b,off,w,dy)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,nx=-dz/l,nz=dx/l;
-  const p=(q,s)=>[q.x+nx*(off+s*w/2),q.y+dy,q.z+nz*(off+s*w/2)];const A=p(a,-1),B=p(a,1),C_=p(b,-1),D=p(b,1);arr.push(...A,...B,...C_,...B,...D,...C_)};
+ for(const w of ways){const t=w.tags;w.bridge=!!t.bridge&&t.bridge!='no';w.ramp=w.bridge||/^(motorway|trunk)/.test(t.highway);
+  w.one=t.oneway=='yes'||t.oneway=='1'||t.highway=='motorway';
+  w.lanes=+t.lanes||LANES[t.highway]*(w.one?1:2)||2;if(t.highway=='residential'&&!t.lanes)w.lanes=w.one?1:2;
+  w.width=Math.max(5.5,w.lanes*3.1+(/^motorway/.test(t.highway)?2.4:.8));
+  w.geometry.forEach((g,i)=>{const id=w.nodes[i];let n=nodes.get(id);if(!n){const[x,z]=toXZ(g.lat,g.lon);n={id,x,z,g:ground(x,z)+.25,nb:[],street:false,lift:Infinity,deg:0,w:0};nodes.set(id,n)}
+   if(!w.ramp)n.street=true;n.lift=Math.min(n.lift,w.bridge?7*Math.max(1,+t.layer||1):0);n.w=Math.max(n.w,w.width)})}
+ for(const w of ways)for(let i=1;i<w.nodes.length;i++){const a=nodes.get(w.nodes[i-1]),b=nodes.get(w.nodes[i]),d=Math.hypot(a.x-b.x,a.z-b.z);a.deg++;b.deg++;a.nb.push([b,d,w.ramp]);b.nb.push([a,d,w.ramp])}
+ // street level follows the (smoothed) terrain; only bridges and freeway ramps may leave it
+ for(const n of nodes.values())n.y=n.g;
+ for(let k=0;k<10;k++){const next=[...nodes.values()].map(n=>n.nb.length<2?n.y:n.y*.4+n.nb.reduce((q,m)=>q+m[0].y,0)/n.nb.length*.6);let i=0;for(const n of nodes.values())n.y=next[i++]}
+ for(const n of nodes.values())if(!n.street&&n.lift)n.y+=n.lift;
+ const spread=(start,fn)=>{const q=[...start];for(let h=0;h<q.length&&h<200000;h++){const n=q[h];for(const[m,d,ramp]of n.nb){if(!ramp||m.street)continue;const v=fn(n,m,d);if(v!=null){m.y=v;q.push(m)}}}};
+ spread([...nodes.values()],(n,m,d)=>m.y<n.y-.07*d-.05?n.y-.07*d:null);
+ spread([...nodes.values()].filter(n=>n.street),(n,m,d)=>m.y>n.y+.09*d+.05?n.y+.09*d:null);
+
+ const road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
+ const at=(a,b,f)=>({x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f});
+ const dirOf=(a,b)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;return[dx/l,dz/l]};
+ // point `off` metres to the right of travel direction a->b
+ const side=(q,[dx,dz],off,dy=0)=>[q.x-dz*off,q.y+dy,q.z+dx*off];
+ const quad=(arr,a,b,off,w,dy)=>{const d=dirOf(a,b),A=side(a,d,off-w/2,dy),B=side(a,d,off+w/2,dy),C_=side(b,d,off-w/2,dy),D=side(b,d,off+w/2,dy);arr.push(...A,...B,...C_,...B,...D,...C_)};
  const disc=(n,r,dy)=>{for(let i=0;i<12;i++){const p=i/12*Math.PI*2,q=(i+1)/12*Math.PI*2;road.push(n.x,n.y+dy,n.z,n.x+Math.cos(q)*r,n.y+dy,n.z+Math.sin(q)*r,n.x+Math.cos(p)*r,n.y+dy,n.z+Math.sin(p)*r)}};
- for(const w of ways){const t=w.tags,width=Math.max(WIDTH[t.highway]||7,(+t.lanes||0)*3.4);let since=0;
-  for(let i=1;i<w.ids.length;i++){const A=nodes.get(w.ids[i-1]),B=nodes.get(w.ids[i]),len=Math.hypot(B.x-A.x,B.z-A.z),steps=Math.ceil(len/8)||1;
-   let prev=A;for(let k=1;k<=steps;k++){const f=k/steps,x=A.x+(B.x-A.x)*f,z=A.z+(B.z-A.z)*f,line_y=A.y+(B.y-A.y)*f;
-    const cur={x,z,y:line_y};
-    const s={a:prev,b:cur,w:width,name:t.name||t.ref||'',hw:t.highway};segs.push(s);
-    quad(road,prev,cur,0,width,0);if(!t.highway.startsWith('motorway')&&cur.y-ground(x,z)<2)for(const e of[-1,1])quad(walk,prev,cur,e*(width/2+1.1),2.2,-.04);
-    dash+=len/steps;if(width>=11&&dash%16<8)for(const e of[-1,1])quad(line,prev,cur,e*width/4,.14,.06);
-    lamp+=len/steps;if(width>=10&&lamp>35){lamp=0;const dx=cur.x-prev.x,dz=cur.z-prev.z,l=Math.hypot(dx,dz)||1,off=width/2+1.6,lx=cur.x-dz/l*off,lz=cur.z+dx/l*off;poles.push([lx,cur.y+3.5,lz]);heads.push([lx,cur.y+7.1,lz])}
-    if(width>=10){quad(line,prev,cur,0,.22,.06);for(const e of[-1,1])quad(line,prev,cur,e*(width/2-.4),.16,.06)}
-    since+=len/steps;const gy=ground(x,z);if(cur.y-gy>4&&since>24){since=0;pillars.push([x,gy,z,cur.y-gy])}
-    const c0=Math.floor(Math.min(prev.x,cur.x)/CELL)-1,c1=Math.floor(Math.max(prev.x,cur.x)/CELL)+1,d0=Math.floor(Math.min(prev.z,cur.z)/CELL)-1,d1=Math.floor(Math.max(prev.z,cur.z)/CELL)+1;
-    for(let c=c0;c<=c1;c++)for(let d=d0;d<=d1;d++){const key=c+','+d;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(s)}
-    prev=cur}}
-  disc(nodes.get(w.ids[0]),width/2,-.01);disc(nodes.get(w.ids[w.ids.length-1]),width/2,-.01)}
- const mesh=(arr,color)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,side:2})))};
- const grain=tex(128,128,k=>{k.fillStyle='#50545a';k.fillRect(0,0,128,128);for(let i=0;i<2600;i++){const v=70+Math.random()*24|0;k.fillStyle=`rgb(${v},${v},${v+4})`;k.fillRect(Math.random()*128,Math.random()*128,1.5,1.5)}});
+ const edges=[],paint=[];
+ for(const w of ways){const t=w.tags,W=w.width,free=/^motorway/.test(t.highway),lw=(W-(free?2.4:.8))/w.lanes,name=t.name||t.ref||'';
+  let run=0,lamp=0,post=0,pier=0,named=20;
+  for(let i=1;i<w.nodes.length;i++){const A=nodes.get(w.nodes[i-1]),B=nodes.get(w.nodes[i]),len=Math.hypot(B.x-A.x,B.z-A.z);if(len<.05)continue;const d=dirOf(A,B),steps=Math.ceil(len/4);
+   const clearA=A.deg>2?A.w/2+2:0,clearB=B.deg>2?B.w/2+2:0;
+   for(let k=0;k<steps;k++){const p=at(A,B,k/steps),c=at(A,B,(k+1)/steps),mid=(k+.5)*len/steps,l=len/steps;
+    const s={a:p,b:c,w:W,name,hw:t.highway,way:w};segs.push(s);
+    quad(road,p,c,0,W,0);run+=l;lamp+=l;post+=l;pier+=l;named+=l;
+    const c0=Math.floor(Math.min(p.x,c.x)/CELL)-1,c1=Math.floor(Math.max(p.x,c.x)/CELL)+1,d0=Math.floor(Math.min(p.z,c.z)/CELL)-1,d1=Math.floor(Math.max(p.z,c.z)/CELL)+1;
+    for(let u=c0;u<=c1;u++)for(let v=d0;v<=d1;v++){const key=u+','+v;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(s)}
+    const high=p.y-ground(p.x,p.z)>3.5;
+    if(mid>clearA&&mid<len-clearB){
+     for(const e of[-1,1])quad(free?white:W>7?white:yellow,p,c,e*(W/2-.35),.15,.07);
+     const split=w.one?0:w.lanes/2;
+     if(!w.one&&W>6)for(const e of[-.14,.14])quad(yellow,p,c,e,.13,.08);
+     for(let j=1;j<w.lanes;j++){if(!w.one&&j==split)continue;if(run%10<4)quad(white,p,c,-(w.lanes*lw)/2+j*lw,.14,.07)}
+     if(named>70&&name&&W>8&&mid>8&&mid<len-8){named=0;paint.push({text:name,p,d,off:w.one?0:W/4,y:.09,col:'#eee'})}
+     else if(named>35&&named<39&&(free||t.maxspeed))paint.push({text:t.maxspeed||'50',p,d,off:w.one?0:W/4,y:.09,col:'#f0b323'})}
+    if(!w.ramp&&!high&&!free)for(const e of[-1,1])edges.push({list:walk,a:p,b:c,off:e*(W/2+1.1),way:w});
+    if(high){for(const e of[-1,1])edges.push({list:barrier,a:p,b:c,off:e*(W/2+.1),way:w});if(pier>24){pier=0;pillars.push([p.x,ground(p.x,p.z),p.z,p.y-ground(p.x,p.z)])}}
+    if(free&&high&&post>3.5){post=0;posts.push(side(p,d,-W/2+.55,.45))}
+    if(W>=9&&lamp>34){lamp=0;const q=side(p,d,W/2+.7);lamps.push(q)}}
+   // junction furniture: stop line, zebra crossing, signal, direction gantry
+   for(const[N,M,inbound]of[[B,A,true],[A,B,false]]){if(!signals.has(N.id)||len<6)continue;if(w.one&&!inbound)continue;
+    const dd=dirOf(M,N),back=Math.min(len-1,N.w/2+1),q=at(N,M,back/len),q2=at(N,M,Math.min(len,back+3)/len),stop=at(N,M,Math.min(len,back+4.2)/len),stop2=at(N,M,Math.min(len,back+4.6)/len);
+    const half=w.one?W/2:W/4,off=w.one?0:W/4;
+    for(let j=-W/2+.8;j<W/2-.4;j+=1.3)quad(white,q2,q,j,.6,.1);
+    quad(white,stop2,stop,off,half*2-.5,.1);
+    const base=side(q,dd,W/2+.5);poles.push([base[0],base[1]+3,base[2]]);arms.push({x:base[0],y:base[1]+5.8,z:base[2],d:dd,len:Math.min(7,W/2+1)});
+    const head=side(q,dd,W/2-Math.min(5,half),5.5);heads.push({p:head,d:dd});
+    const ar=at(N,M,Math.min(len,back+12)/len);if(len>back+14)paint.push({text:'↑',p:ar,d:dd,off,y:.1,col:'#eee'});
+    if(W>=10&&len>25&&name)gantry(at(N,M,Math.min(len,back+16)/len),dd,W,name)}
+  }
+  disc(nodes.get(w.nodes[0]),W/2,-.01);disc(nodes.get(w.nodes[w.nodes.length-1]),W/2,-.01)}
+ // kerbs and barriers only where they would not block another road
+ const covered=(x,z,y,way)=>(grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[]).some(s=>{if(s.way==way)return false;const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-s.a.x-dx*t,z-s.a.z-dz*t)<s.w/2+.4&&Math.abs(s.a.y+(s.b.y-s.a.y)*t-y)<3});
+ for(const e of edges){const d=dirOf(e.a,e.b),A=side(e.a,d,e.off),B=side(e.b,d,e.off);
+  if(covered((A[0]+B[0])/2,(A[2]+B[2])/2,(A[1]+B[1])/2,e.way))continue;
+  if(e.list==walk)quad(walk,e.a,e.b,e.off,2.2,.03);else barrier.push(...A,...B,A[0],A[1]+2,A[2], ...B,B[0],B[1]+2,B[2],A[0],A[1]+2,A[2])}
+
+ const flat=(arr,mat)=>{if(!arr.length)return;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,mat))};
+ const lam=(color,o={})=>new THREE.MeshLambertMaterial({color,side:2,...o});
+ const grain=tex(128,128,k=>{k.fillStyle='#55575a';k.fillRect(0,0,128,128);for(let i=0;i<2600;i++){const v=74+Math.random()*22|0;k.fillStyle=`rgb(${v},${v},${v+2})`;k.fillRect(Math.random()*128,Math.random()*128,1.5,1.5)}});
  const ag=new THREE.BufferGeometry(),auv=[];for(let i=0;i<road.length;i+=3)auv.push(road[i]/3,road[i+2]/3);ag.setAttribute('position',new THREE.Float32BufferAttribute(road,3));ag.setAttribute('uv',new THREE.Float32BufferAttribute(auv,2));ag.computeVertexNormals();S.add(new THREE.Mesh(ag,new THREE.MeshLambertMaterial({map:grain,side:2})));
- mesh(line,0xe9e9e2);mesh(walk,0x8e8b85);instances(new THREE.CylinderGeometry(.09,.13,7,6),0x70767a,poles);instances(new THREE.BoxGeometry(.7,.25,.7),0xfff1c0,heads);
- const pm=new THREE.MeshLambertMaterial({color:0x9a9e9f});for(const[x,y,z,h]of pillars){const m=new THREE.Mesh(new THREE.BoxGeometry(2,h-.3,2),pm);m.position.set(x,y+(h-.3)/2,z);S.add(m)}}
+ flat(white,lam(0xe8e8e2));flat(yellow,lam(0xe6a823));flat(walk,lam(0x8e8b85));flat(barrier,lam(0x8fb3a0,{transparent:true,opacity:.75}));
+ instances(new THREE.CylinderGeometry(.09,.13,7,6),0x70767a,lamps.map(q=>[q[0],q[1]+3.5,q[2]]));instances(new THREE.BoxGeometry(.7,.25,.7),0xfff1c0,lamps.map(q=>[q[0],q[1]+7.1,q[2]]));
+ instances(new THREE.CylinderGeometry(.07,.09,.9,6),0xf26a1b,posts);instances(new THREE.CylinderGeometry(.12,.15,6,8),0x9aa0a4,poles);
+ for(const m of arms){const o=new THREE.Mesh(new THREE.BoxGeometry(m.len,.16,.16),lam(0x9aa0a4));o.position.set(m.x+m.d[1]*m.len/2,m.y,m.z-m.d[0]*m.len/2);o.rotation.y=Math.atan2(m.d[0],m.d[1]);S.add(o)}
+ const hg=new THREE.BoxGeometry(1.7,.6,.35),dot=new THREE.CircleGeometry(.2,10);
+ for(const h of heads){const g=new THREE.Group();g.add(new THREE.Mesh(hg,lam(0x1c1f22)));[0x2bd66b,0x4a3a10,0x4a1512].forEach((c,i)=>{const m=new THREE.Mesh(dot,new THREE.MeshBasicMaterial({color:c}));m.position.set((i-1)*.5,0,-.19);m.rotation.y=Math.PI;g.add(m)});g.position.set(...h.p);g.rotation.y=Math.atan2(h.d[0],h.d[1]);S.add(g)}
+ const pm=lam(0x9a9e9f);for(const[x,y,z,h]of pillars){const m=new THREE.Mesh(new THREE.BoxGeometry(2,h-.3,2),pm);m.position.set(x,y+(h-.3)/2,z);S.add(m)}
+ const cache=new Map();
+ for(const q of paint){const key=q.text+q.col;let mat=cache.get(key);if(!mat){const ch=[...q.text],num=/^[\d↑]+$/.test(q.text),h=num?256:ch.length*128;mat={n:num?1:ch.length,m:new THREE.MeshBasicMaterial({map:tex(128,h,k=>{k.fillStyle=q.col;k.textAlign='center';k.textBaseline='middle';
+     if(num){k.save();k.translate(64,128);k.scale(1,2.3);k.font=`900 ${q.text=='↑'?110:82}px sans-serif`;k.fillText(q.text,0,0,124);k.restore()}else{k.font='900 104px sans-serif';ch.forEach((c,i)=>k.fillText(c,64,(ch.length-1-i)*128+64))}}),transparent:true,depthWrite:false})};cache.set(key,mat)}
+  const L=mat.n==1?5:mat.n*2.6,g=new THREE.PlaneGeometry(2.4,L);g.rotateX(-Math.PI/2);const m=new THREE.Mesh(g,mat.m);m.position.set(...side(q.p,q.d,q.off,q.y));m.rotation.y=Math.atan2(-q.d[0],-q.d[1]);S.add(m)}}
+
+const gantryCache=new Map();let lastGantry=[];
+function gantry(p,d,W,name){if(lastGantry.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<60))return;lastGantry.push(p);
+ let mat=gantryCache.get(name);if(!mat){mat=new THREE.MeshBasicMaterial({map:tex(512,160,k=>{k.fillStyle='#1c5fa8';k.fillRect(0,0,512,160);k.strokeStyle='#fff';k.lineWidth=6;k.strokeRect(8,8,496,144);k.fillStyle='#fff';k.textAlign='center';k.textBaseline='middle';k.font='900 72px sans-serif';k.fillText('↑ '+name,256,62,470);k.font='700 34px sans-serif';k.fillText('基隆 Keelung',256,126)}),side:2});gantryCache.set(name,mat)}
+ const g=new THREE.Group(),steel=new THREE.MeshLambertMaterial({color:0x8d949a});
+ for(const e of[-1,1]){const m=new THREE.Mesh(new THREE.BoxGeometry(.25,7,.25),steel);m.position.set(e*(W/2+.4),3.5,0);g.add(m)}
+ const beam=new THREE.Mesh(new THREE.BoxGeometry(W+1,.3,.3),steel);beam.position.y=6.9;g.add(beam);
+ const board=new THREE.Mesh(new THREE.PlaneGeometry(5.4,1.7),mat);board.position.set(0,6,-.2);board.rotation.y=Math.PI;g.add(board);
+ g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(d[0],d[1]);S.add(g)}
 
 // ---------- buildings ----------
 function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=R.capabilities.getMaxAnisotropy();return t}
