@@ -52,7 +52,7 @@ const lonOf=(x,z)=>x/2**z*360-180;
 const latOf=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
 
 const R=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
-const S=new THREE.Scene();{const c=document.createElement('canvas');c.width=4;c.height=256;const k=c.getContext('2d'),g=k.createLinearGradient(0,0,0,256);g.addColorStop(0,'#5f8fc4');g.addColorStop(.55,'#b9d0e0');g.addColorStop(1,'#d5dde0');k.fillStyle=g;k.fillRect(0,0,4,256);S.background=new THREE.CanvasTexture(c)}S.fog=new THREE.Fog(0xc3d3dd,300,1500);
+const S=new THREE.Scene();{const c=document.createElement('canvas');c.width=4;c.height=256;const k=c.getContext('2d'),g=k.createLinearGradient(0,0,0,256);g.addColorStop(0,'#9aabbb');g.addColorStop(.55,'#c8d0d6');g.addColorStop(1,'#dde0e1');k.fillStyle=g;k.fillRect(0,0,4,256);S.background=new THREE.CanvasTexture(c)}S.fog=new THREE.Fog(0xccd2d6,300,1500);
 const C=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.5,3000);
 addEventListener('resize',()=>{C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
 S.add(new THREE.HemisphereLight(0xf2f7ff,0x556055,.85));const sun=new THREE.DirectionalLight(0xfff1dd,.55);sun.position.set(300,500,200);S.add(sun);
@@ -66,7 +66,7 @@ async function loadDem(){const jobs=[];
   jobs.push(loadImg(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${DZ}/${x}/${y}.png`).then(i=>{if(!i)return;const c=document.createElement('canvas');c.width=c.height=256;const k=c.getContext('2d');k.drawImage(i,0,0);dem.set(x+'/'+y,k.getImageData(0,0,256,256).data)}));
  await Promise.all(jobs)}
 function px(X,Y){const d=dem.get(Math.floor(X/256)+'/'+Math.floor(Y/256));if(!d)return 0;const i=((Y&255)*256+(X&255))*4;return Math.max(0,d[i]*256+d[i+1]+d[i+2]/256-32768)}
-function ground(x,z){const lon=LON0+x/KX,lat=LAT0-z/KZ,X=tx(lon,DZ)*256-.5,Y=ty(lat,DZ)*256-.5,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j;
+function rawGround(x,z){const lon=LON0+x/KX,lat=LAT0-z/KZ,X=tx(lon,DZ)*256-.5,Y=ty(lat,DZ)*256-.5,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j;
  return (px(i,j)*(1-fx)+px(i+1,j)*fx)*(1-fy)+(px(i,j+1)*(1-fx)+px(i+1,j+1)*fx)*fy}
 
 // keep the terrain under every nearby road so it can never poke through
@@ -75,6 +75,14 @@ function carved(x,z){const gy=ground(x,z);let cap=Infinity,fill=-Infinity;
   if(d<half+9)cap=Math.min(cap,y-.6);else if(d<half+22)cap=Math.min(cap,y-.6+(d-half-9)*.8);
   if(d<half+9&&y-gy<3.5)fill=Math.max(fill,y-.6)}
  return Math.min(Math.max(gy,fill),cap)}
+
+const GS=12,GN=200,G0=-1200,flatDem=new Float32Array(GN*GN);
+function flattenDem(){let a=new Float32Array(GN*GN);for(let j=0;j<GN;j++)for(let i=0;i<GN;i++)a[j*GN+i]=rawGround(G0+i*GS,G0+j*GS);
+ const pass=(src,r,f)=>{let out=src;for(const[dx,dy]of[[1,0],[0,1]]){const nx=new Float32Array(GN*GN),from=out;for(let j=0;j<GN;j++)for(let i=0;i<GN;i++){const v=[];for(let k=-r;k<=r;k++){const u=Math.min(GN-1,Math.max(0,i+k*dx)),w=Math.min(GN-1,Math.max(0,j+k*dy));v.push(from[w*GN+u])}nx[j*GN+i]=f(v)}out=nx}return out};
+ a=pass(a,5,v=>Math.min(...v));a=pass(a,5,v=>Math.max(...v));a=pass(a,3,v=>v.reduce((q,n)=>q+n,0)/v.length);
+ for(let i=0;i<a.length;i++)if(a[i]<9)a[i]=Math.min(a[i],4)+Math.max(0,a[i]-4)*.2;flatDem.set(a)}
+function ground(x,z){const u=Math.min(GN-1.001,Math.max(0,(x-G0)/GS)),v=Math.min(GN-1.001,Math.max(0,(z-G0)/GS)),i=u|0,j=v|0,fx=u-i,fy=v-j,q=j*GN+i;
+ return(flatDem[q]*(1-fx)+flatDem[q+1]*fx)*(1-fy)+(flatDem[q+GN]*(1-fx)+flatDem[q+GN+1]*fx)*fy}
 
 // ---------- aerial imagery draped on terrain ----------
 const tiles=new Map();
@@ -129,14 +137,14 @@ function buildRoads(els){
 
  levelFreeway(ways,nodes);
 
- const road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
+ const parapet=[],road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
  const at=(a,b,f)=>({x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f});
  const dirOf=(a,b)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;return[dx/l,dz/l]};
  // point `off` metres to the right of travel direction a->b
  const side=(q,[dx,dz],off,dy=0)=>[q.x-dz*off,q.y+dy,q.z+dx*off];
  const quad=(arr,a,b,off,w,dy)=>{const d=dirOf(a,b),A=side(a,d,off-w/2,dy),B=side(a,d,off+w/2,dy),C_=side(b,d,off-w/2,dy),D=side(b,d,off+w/2,dy);arr.push(...A,...B,...C_,...B,...D,...C_)};
  const disc=(n,r,dy)=>{for(let i=0;i<12;i++){const p=i/12*Math.PI*2,q=(i+1)/12*Math.PI*2;road.push(n.x,n.y+dy,n.z,n.x+Math.cos(q)*r,n.y+dy,n.z+Math.sin(q)*r,n.x+Math.cos(p)*r,n.y+dy,n.z+Math.sin(p)*r)}};
- const edges=[],paint=[];
+ const edges=[],paint=[],fwp=[];
  for(const w of ways){const t=w.tags,W=w.width,free=/^motorway/.test(t.highway),lw=(W-(free?2.4:.8))/w.lanes,name=t.name||t.ref||'';
   let run=0,lamp=0,post=0,pier=0,named=20;
   for(let i=1;i<w.nodes.length;i++){const A=nodes.get(w.nodes[i-1]),B=nodes.get(w.nodes[i]),len=Math.hypot(B.x-A.x,B.z-A.z);if(len<.05)continue;const d=dirOf(A,B),steps=Math.ceil(len/4);
@@ -148,15 +156,16 @@ function buildRoads(els){
     for(let u=c0;u<=c1;u++)for(let v=d0;v<=d1;v++){const key=u+','+v;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(s)}
     const high=w.ramp&&p.y-ground(p.x,p.z)>3.5;
     if(mid>clearA&&mid<len-clearB){
-     for(const e of[-1,1])quad(free?white:W>7?white:yellow,p,c,e*(W/2-.35),.15,.07);
+     if(!free)for(const e of[-1,1])quad(W>7?white:yellow,p,c,e*(W/2-.35),.15,.07);
      const split=w.one?0:w.lanes/2;
      if(!w.one&&W>6)for(const e of[-.14,.14])quad(yellow,p,c,e,.13,.08);
      for(let j=1;j<w.lanes;j++){if(!w.one&&j==split)continue;if(run%10<4)quad(white,p,c,-(w.lanes*lw)/2+j*lw,.14,.07)}
      if(named>70&&name&&W>8&&mid>8&&mid<len-8){named=0;paint.push({text:name,p,d,off:w.one?0:W/4,y:.09,col:'#eee'})}
      else if(named>35&&named<39&&(free||t.maxspeed))paint.push({text:t.maxspeed||'50',p,d,off:w.one?0:W/4,y:.09,col:'#f0b323'})}
     if(!w.ramp&&!high&&!free)for(const e of[-1,1])edges.push({list:walk,a:p,b:c,off:e*(W/2+1.1),way:w});
-    if(high){for(const e of[-1,1])edges.push({list:barrier,a:p,b:c,off:e*(W/2+.1),way:w});if(pier>24){pier=0;pillars.push([p.x,ground(p.x,p.z),p.z,p.y-ground(p.x,p.z)])}}
-    if(free&&high&&post>3.5){post=0;posts.push(side(p,d,-W/2+.55,.45))}
+    if(high&&!free){for(const e of[-1,1])edges.push({list:barrier,a:p,b:c,off:e*(W/2+.1),way:w})}
+    if(high){if(pier>24){pier=0;pillars.push([p.x,ground(p.x,p.z),p.z,p.y-ground(p.x,p.z)])}}
+    if(free)fwp.push({a:p,b:c,d,W,high,way:w,line:mid>clearA&&mid<len-clearB});
     if(W>=9&&lamp>34){lamp=0;const q=side(p,d,W/2+.7);lamps.push(q)}}
    // junction furniture: stop line, zebra crossing, signal, direction gantry
    for(const[N,M,inbound]of[[B,A,true],[A,B,false]]){if(!signals.has(N.id)||len<6)continue;if(w.one&&!inbound)continue;
@@ -170,18 +179,29 @@ function buildRoads(els){
     if(W>=10&&len>25&&name)gantry(at(N,M,Math.min(len,back+16)/len),dd,W,name)}
   }
   disc(nodes.get(w.nodes[0]),W/2,-.01);disc(nodes.get(w.nodes[w.nodes.length-1]),W/2,-.01)}
+ // is the opposite carriageway on the left? then join the two into one deck
+ let pc=0,sc=0;
+ for(const f of fwp){const mx=(f.a.x+f.b.x)/2,mz=(f.a.z+f.b.z)/2,my=(f.a.y+f.b.y)/2;let gap=null;
+  for(const o of fwp){if(o.way==f.way||f.d[0]*o.d[0]+f.d[1]*o.d[1]>-.9)continue;const dx=(o.a.x+o.b.x)/2-mx,dz=(o.a.z+o.b.z)/2-mz,lat=-(dx*-f.d[1]+dz*f.d[0]),along=dx*f.d[0]+dz*f.d[1];
+   if(Math.abs(along)<6&&lat>2&&lat<28&&Math.abs((o.a.y+o.b.y)/2-my)<2&&(gap==null||lat<gap))gap=lat}
+  if(gap!=null){const half=gap/2,extra=half-f.W/2;if(extra>0)quad(road,f.a,f.b,-(f.W/2+extra/2),extra+.3,0);if(f.line)quad(yellow,f.a,f.b,-(half-.22),.16,.09);
+   if((pc+=Math.hypot(f.b.x-f.a.x,f.b.z-f.a.z))>6&&(f.d[1]>0)){pc=0;posts.push(side(f.a,f.d,-half,.45))}}
+  else if(f.line)quad(yellow,f.a,f.b,-(f.W/2-.35),.16,.07);
+  if(f.line)quad(white,f.a,f.b,f.W/2-.35,.18,.07);
+  if(f.high)for(const e of gap!=null?[1]:[-1,1])edges.push({list:barrier,a:f.a,b:f.b,off:e*(f.W/2+.1),way:f.way});
+  if(f.way.tags.highway=='motorway_link'&&f.line&&(sc+=Math.hypot(f.b.x-f.a.x,f.b.z-f.a.z))>260){sc=0;gantry(f.a,f.d,f.W,'50')}}
  // kerbs and barriers only where they would not block another road
  const covered=(x,z,y,way)=>(grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[]).some(s=>{if(s.way==way)return false;const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-s.a.x-dx*t,z-s.a.z-dz*t)<s.w/2+.4&&Math.abs(s.a.y+(s.b.y-s.a.y)*t-y)<3});
  for(const e of edges){const d=dirOf(e.a,e.b),A=side(e.a,d,e.off),B=side(e.b,d,e.off);
   if(covered((A[0]+B[0])/2,(A[2]+B[2])/2,(A[1]+B[1])/2,e.way))continue;
-  if(e.list==walk)quad(walk,e.a,e.b,e.off,2.2,.03);else barrier.push(...A,...B,A[0],A[1]+2,A[2], ...B,B[0],B[1]+2,B[2],A[0],A[1]+2,A[2])}
+  if(e.list==walk)quad(walk,e.a,e.b,e.off,2.2,.03);else{const up=(arr,y0,y1)=>arr.push(A[0],A[1]+y0,A[2],B[0],B[1]+y0,B[2],A[0],A[1]+y1,A[2],B[0],B[1]+y0,B[2],B[0],B[1]+y1,B[2],A[0],A[1]+y1,A[2]);up(parapet,0,.9);up(barrier,.9,2.3)}}
 
  const flat=(arr,mat)=>{if(!arr.length)return;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,mat))};
  const lam=(color,o={})=>new THREE.MeshLambertMaterial({color,side:2,...o});
  const grain=tex(128,128,k=>{k.fillStyle='#55575a';k.fillRect(0,0,128,128);for(let i=0;i<2600;i++){const v=74+Math.random()*22|0;k.fillStyle=`rgb(${v},${v},${v+2})`;k.fillRect(Math.random()*128,Math.random()*128,1.5,1.5)}});
  const ag=new THREE.BufferGeometry(),auv=[];for(let i=0;i<road.length;i+=3)auv.push(road[i]/3,road[i+2]/3);ag.setAttribute('position',new THREE.Float32BufferAttribute(road,3));ag.setAttribute('uv',new THREE.Float32BufferAttribute(auv,2));ag.computeVertexNormals();S.add(new THREE.Mesh(ag,new THREE.MeshLambertMaterial({map:grain,side:2})));
- flat(white,lam(0xe8e8e2));flat(yellow,lam(0xe6a823));flat(walk,lam(0x8e8b85));flat(barrier,lam(0x8fb3a0,{transparent:true,opacity:.75}));
- instances(new THREE.CylinderGeometry(.09,.13,7,6),0x70767a,lamps.map(q=>[q[0],q[1]+3.5,q[2]]));instances(new THREE.BoxGeometry(.7,.25,.7),0xfff1c0,lamps.map(q=>[q[0],q[1]+7.1,q[2]]));
+ flat(white,lam(0xe8e8e2));flat(yellow,lam(0xe6a823));flat(walk,lam(0x8e8b85));flat(barrier,lam(0xa9c7b4,{transparent:true,opacity:.8}));flat(parapet,lam(0xa7a8a3));
+ instances(new THREE.CylinderGeometry(.09,.14,10,6),0x8a9095,lamps.map(q=>[q[0],q[1]+5,q[2]]));instances(new THREE.BoxGeometry(.7,.25,.7),0xd8dcde,lamps.map(q=>[q[0],q[1]+10.1,q[2]]));
  instances(new THREE.CylinderGeometry(.07,.09,.9,6),0xf26a1b,posts);instances(new THREE.CylinderGeometry(.12,.15,6,8),0x9aa0a4,poles);
  for(const m of arms){const o=new THREE.Mesh(new THREE.BoxGeometry(m.len,.16,.16),lam(0x9aa0a4));o.position.set(m.x+m.d[1]*m.len/2,m.y,m.z-m.d[0]*m.len/2);o.rotation.y=Math.atan2(m.d[0],m.d[1]);S.add(o)}
  const hg=new THREE.BoxGeometry(1.7,.6,.35),dot=new THREE.CircleGeometry(.2,10);
@@ -207,12 +227,12 @@ function levelFreeway(ways,nodes){const fw=ways.filter(w=>/^motorway/.test(w.tag
  window.fwPairs=pairs}
 
 const gantryCache=new Map();let lastGantry=[];
-function gantry(p,d,W,name){if(lastGantry.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<60))return;lastGantry.push(p);
- let mat=gantryCache.get(name);if(!mat){mat=new THREE.MeshBasicMaterial({map:tex(512,160,k=>{k.fillStyle='#1c5fa8';k.fillRect(0,0,512,160);k.strokeStyle='#fff';k.lineWidth=6;k.strokeRect(8,8,496,144);k.fillStyle='#fff';k.textAlign='center';k.textBaseline='middle';k.font='900 72px sans-serif';k.fillText('↑ '+name,256,62,470);k.font='700 34px sans-serif';k.fillText('基隆 Keelung',256,126)}),side:2});gantryCache.set(name,mat)}
+function gantry(p,d,W,name){const speed=name=='50';if(lastGantry.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<60))return;lastGantry.push(p);
+ let mat=gantryCache.get(name);if(!mat){mat=new THREE.MeshBasicMaterial({map:tex(512,160,k=>{k.fillStyle='#1c5fa8';k.fillRect(0,0,512,160);k.strokeStyle='#fff';k.lineWidth=6;k.strokeRect(8,8,496,144);k.fillStyle='#fff';k.textAlign='center';k.textBaseline='middle';k.font='900 72px sans-serif';if(speed){k.clearRect(0,0,512,160);k.fillStyle='#fff';k.beginPath();k.arc(256,80,76,0,7);k.fill();k.strokeStyle='#d5271c';k.lineWidth=16;k.beginPath();k.arc(256,80,68,0,7);k.stroke();k.fillStyle='#111';k.font='900 72px sans-serif';k.fillText('50',256,84);return}k.fillText('↑ '+name,256,62,470);k.font='700 34px sans-serif';k.fillText('基隆 Keelung',256,126)}),transparent:true});gantryCache.set(name,mat)}
  const g=new THREE.Group(),steel=new THREE.MeshLambertMaterial({color:0x8d949a});
  for(const e of[-1,1]){const m=new THREE.Mesh(new THREE.BoxGeometry(.25,7,.25),steel);m.position.set(e*(W/2+.4),3.5,0);g.add(m)}
  const beam=new THREE.Mesh(new THREE.BoxGeometry(W+1,.3,.3),steel);beam.position.y=6.9;g.add(beam);
- const board=new THREE.Mesh(new THREE.PlaneGeometry(5.4,1.7),mat);board.position.set(0,6,-.2);board.rotation.y=Math.PI;g.add(board);
+ const board=new THREE.Mesh(new THREE.PlaneGeometry(5.4,1.7),mat);board.position.set(0,6,-.2);const rear=new THREE.Mesh(new THREE.PlaneGeometry(speed?1.6:5.4,speed?1.6:1.7),steel);rear.position.set(0,6,-.18);g.add(rear);board.rotation.y=Math.PI;g.add(board);
  g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(d[0],d[1]);S.add(g)}
 
 // ---------- buildings ----------
@@ -230,6 +250,7 @@ const shops=tex(1024,128,k=>{const names=['小吃','麵館','藥局','茶飲','�
 function buildBuildings(els){
  const mk=t=>({pos:[],uv:[],mat:new THREE.MeshLambertMaterial({map:t,side:2})});
  const styles=['#d8cfc0','#c3c9c8','#b98570','#e3e0d8','#a9b7ac','#cbb89c','#d9b8ae','#aebccb'].map(c=>mk(upper(c))),ground_=mk(shops),tanks=[];
+ const vs=['麵館','藥局','補習班','旅社','牙科','茶行','銀樓','海產'].map((n,i)=>mk(tex(64,256,k=>{k.fillStyle=['#c0392b','#f4f1e8','#1f6f54','#1d4f8b','#e0b01e'][i%5];k.fillRect(0,0,64,256);k.fillStyle=i%5==1||i%5==4?'#a01f16':'#fff';k.font='900 50px sans-serif';k.textAlign='center';k.textBaseline='middle';[...n].forEach((c,j,l)=>k.fillText(c,32,(j+.5)*256/l.length))})));
  const wall=(s,a,b,y0,y1,u0,u1,v1)=>{s.pos.push(a[0],y0,a[1],b[0],y0,b[1],a[0],y1,a[1], b[0],y0,b[1],b[0],y1,b[1],a[0],y1,a[1]);s.uv.push(u0,0,u1,0,u0,v1, u1,0,u1,v1,u0,v1)};
  for(const e of els){const t=e.tags;if(!t?.building||!e.geometry||e.geometry.length<4)continue;
   let geo=e.geometry.slice(0,-1),pts=geo.map(g=>toXZ(g.lat,g.lon));
@@ -237,14 +258,17 @@ function buildBuildings(els){
   if(pts.reduce((q,p,i)=>{const n=pts[(i+1)%pts.length];return q+p[0]*n[1]-n[0]*p[1]},0)>0){geo=geo.slice().reverse();pts=pts.reverse()}
   const h=Math.max(3.6,parseFloat(t.height)||(parseFloat(t['building:levels'])||3+e.id%4)*3.2);
   const base=Math.min(...pts.map(p=>ground(p[0],p[1]))),top=base+h,s=styles[e.id%styles.length];
-  let u=0,su=e.id%4/4;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
-   wall(ground_,a,b,base,base+3.6,su,su+l/18,1);if(h>3.7)wall(s,a,b,base+3.6,top,u,u+l/6,(h-3.6)/3.2);u+=l/6;su+=l/18;
-   wall(s,a,b,top,top+.7,0,l/6,.05)}
+  let su=e.id%4/4;
+  for(let i=0;i<pts.length;i++){const a0=pts[i],b0=pts[(i+1)%pts.length],L=Math.hypot(b0[0]-a0[0],b0[1]-a0[1]);if(L<.3)continue;const n=Math.max(1,Math.round(L/5.2));
+   for(let j=0;j<n;j++){const at=f=>[a0[0]+(b0[0]-a0[0])*f,a0[1]+(b0[1]-a0[1])*f],a=at(j/n),b=at((j+1)/n),l=L/n,r=rnd(),bay=h<30?styles[r*styles.length|0]:s,bt=h<30?top+(r*3|0)*1.3:top;
+    wall(ground_,a,b,base,base+3.6,su,su+l/18,1);su+=l/18;if(bt>base+3.7)wall(bay,a,b,base+3.6,bt,0,l/6,(bt-base-3.6)/3.2);wall(s,a,b,bt,bt+.7,0,l/6,.05);
+    if(h>7&&l>2.5&&rnd()<.4){const m=at((j+.15)/n),nx=-(b0[1]-a0[1])/L,nz=(b0[0]-a0[0])/L,near_=near(m[0],m[1]);
+     if(near_&&near_.o<11&&near_.o>1.6){const o=[m[0]+nx*1,m[1]+nz*1],y0=base+3.9,y1=Math.min(bt,y0+2.5+rnd()*2);const sg=vs[rnd()*vs.length|0];sg.mat.side=0;wall(sg,m,o,y0,y1,0,1,1);wall(sg,o,m,y0,y1,0,1,1)}}}}
   const tri=THREE.ShapeUtils.triangulateShape(pts.map(p=>new THREE.Vector2(p[0],p[1])),[]);
   const tile=tiles.get(Math.floor(tx(geo[0].lon,17))+'/'+Math.floor(ty(geo[0].lat,17)));
   if(tile)for(const f of tri)for(const i of f){tile.pos.push(pts[i][0],top,pts[i][1]);tile.uv.push(tx(geo[i].lon,17)-tile.X,1-(ty(geo[i].lat,17)-tile.Y))}
   if(h<30&&e.id%3==0){const c=pts.reduce((q,p)=>[q[0]+p[0]/pts.length,q[1]+p[1]/pts.length],[0,0]);tanks.push([c[0],top+1.1,c[1]])}}
- for(const m of[...styles,ground_,...tiles.values()]){if(!m.pos.length)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(m.pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.uv,2));g.computeVertexNormals();S.add(new THREE.Mesh(g,m.mat))}
+ for(const m of[...styles,ground_,...vs,...tiles.values()]){if(!m.pos.length)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(m.pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.uv,2));g.computeVertexNormals();S.add(new THREE.Mesh(g,m.mat))}
  instances(new THREE.CylinderGeometry(.9,.9,1.8,10),0xcfd5d8,tanks)}
 function instances(geo,color,list){if(!list.length)return;const m=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color}),list.length),o=new THREE.Object3D();
  list.forEach((p,i)=>{o.position.set(p[0],p[1],p[2]);o.updateMatrix();m.setMatrixAt(i,o.matrix)});S.add(m)}
@@ -338,7 +362,7 @@ requestAnimationFrame(loop);
   $('p').textContent='載入基隆地形…';await loadDem();
   $('p').textContent='載入道路與建物…（第一次約需半分鐘）';const osm=await loadOSM();
   $('p').textContent='蓋房子中…';await new Promise(r=>setTimeout(r,30));
-  buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements);buildLandmarks();
+  flattenDem();buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements);buildLandmarks();
   spawn=findSpawn();ready=true;reset();
   $('p').innerHTML='從國道下來，開到海洋廣場，再到廟口。<br>手機按下方按鈕，電腦用方向鍵或 WASD。'+(dem.size?'':'<br><small>地形載入失敗，先以平地顯示。</small>');
   $('start').disabled=false}catch(e){console.error(e);$('p').textContent='地圖資料載入失敗，伺服器可能忙碌。';$('start').textContent='重新載入';$('start').disabled=false}})();
