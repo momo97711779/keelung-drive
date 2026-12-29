@@ -108,7 +108,10 @@ const LANES={motorway:2,motorway_link:1,trunk:3,trunk_link:1,primary:3,primary_l
 function buildRoads(els){
  const ways=els.filter(e=>e.type=='way'&&e.tags?.highway&&e.geometry&&!e.tags.tunnel);
  const signals=new Set(els.filter(e=>e.type=='node').map(e=>e.id));
- const nodes=new Map();
+ const nodes=new Map();let extra=-1;
+ for(const w of ways){if(!/^motorway/.test(w.tags.highway))continue;const ids=[w.nodes[0]],geo=[w.geometry[0]];
+  for(let i=1;i<w.geometry.length;i++){const p=w.geometry[i-1],q=w.geometry[i],n=Math.ceil(Math.hypot((q.lat-p.lat)*KZ,(q.lon-p.lon)*KX)/10);for(let k=1;k<n;k++){ids.push('x'+extra--);geo.push({lat:p.lat+(q.lat-p.lat)*k/n,lon:p.lon+(q.lon-p.lon)*k/n})}ids.push(w.nodes[i]);geo.push(q)}
+  w.nodes=ids;w.geometry=geo}
  for(const w of ways){const t=w.tags;w.bridge=!!t.bridge&&t.bridge!='no';w.ramp=w.bridge||/^(motorway|trunk)/.test(t.highway);
   w.one=t.oneway=='yes'||t.oneway=='1'||t.highway=='motorway';
   w.lanes=+t.lanes||LANES[t.highway]*(w.one?1:2)||2;if(t.highway=='residential'&&!t.lanes)w.lanes=w.one?1:2;
@@ -123,6 +126,8 @@ function buildRoads(els){
  const spread=(start,fn)=>{const q=[...start];for(let h=0;h<q.length&&h<200000;h++){const n=q[h];for(const[m,d,ramp]of n.nb){if(!ramp||m.street)continue;const v=fn(n,m,d);if(v!=null){m.y=v;q.push(m)}}}};
  spread([...nodes.values()],(n,m,d)=>m.y<n.y-.07*d-.05?n.y-.07*d:null);
  spread([...nodes.values()].filter(n=>n.street),(n,m,d)=>m.y>n.y+.09*d+.05?n.y+.09*d:null);
+
+ levelFreeway(ways,nodes);
 
  const road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
  const at=(a,b,f)=>({x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f});
@@ -186,6 +191,20 @@ function buildRoads(els){
  for(const q of paint){const key=q.text+q.col;let mat=cache.get(key);if(!mat){const ch=[...q.text],num=/^[\d↑]+$/.test(q.text),h=num?256:ch.length*128;mat={n:num?1:ch.length,m:new THREE.MeshBasicMaterial({map:tex(128,h,k=>{k.fillStyle=q.col;k.textAlign='center';k.textBaseline='middle';
      if(num){k.save();k.translate(64,128);k.scale(1,2.3);k.font=`900 ${q.text=='↑'?110:82}px sans-serif`;k.fillText(q.text,0,0,124);k.restore()}else{k.font='900 104px sans-serif';ch.forEach((c,i)=>k.fillText(c,64,(ch.length-1-i)*128+64))}}),transparent:true,depthWrite:false})};cache.set(key,mat)}
   const L=mat.n==1?5:mat.n*2.6,g=new THREE.PlaneGeometry(2.4,L);g.rotateX(-Math.PI/2);const m=new THREE.Mesh(g,mat.m);m.position.set(...side(q.p,q.d,q.off,q.y));m.rotation.y=Math.atan2(-q.d[0],-q.d[1]);S.add(m)}}
+
+// both directions of a freeway sit on one deck: pull side-by-side carriageways to a common height
+function levelFreeway(ways,nodes){const fw=ways.filter(w=>/^motorway/.test(w.tags.highway)),sg=[],info=new Map();
+ for(const w of fw)for(let i=1;i<w.nodes.length;i++){const a=nodes.get(w.nodes[i-1]),b=nodes.get(w.nodes[i]),l=Math.hypot(b.x-a.x,b.z-a.z)||1,d=[(b.x-a.x)/l,(b.z-a.z)/l];sg.push({a,b,d,w});
+  for(const[n,m]of[[a,b],[b,a]]){if(!info.has(n))info.set(n,{d,ways:new Set(),nb:[]});const f=info.get(n);f.ways.add(w);f.nb.push(m)}}
+ const pairs=[];
+ for(const[n,f]of info){let best=null;for(const s of sg){if(f.ways.has(s.w)||Math.abs(f.d[0]*s.d[0]+f.d[1]*s.d[1])<.9)continue;
+   const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=((n.x-s.a.x)*dx+(n.z-s.a.z)*dz)/(dx*dx+dz*dz||1);if(t<0||t>1)continue;const d=Math.hypot(n.x-s.a.x-dx*t,n.z-s.a.z-dz*t);
+   if(d<32&&Math.abs(s.a.y+(s.b.y-s.a.y)*t-n.y)<12&&(!best||d<best.d))best={n,s,t,d}}
+  if(best)pairs.push(best)}
+ for(let k=0;k<60;k++){
+  for(const{n,s,t}of pairs){const diff=s.a.y+(s.b.y-s.a.y)*t-n.y;if(!n.street)n.y+=diff*.5;if(!s.a.street)s.a.y-=diff*.5*(1-t);if(!s.b.street)s.b.y-=diff*.5*t}
+  if(k<52)for(const[n,f]of info)if(!n.street&&f.nb.length>1)n.y=n.y*.5+f.nb.reduce((q,m)=>q+m.y,0)/f.nb.length*.5}
+ window.fwPairs=pairs}
 
 const gantryCache=new Map();let lastGantry=[];
 function gantry(p,d,W,name){if(lastGantry.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<60))return;lastGantry.push(p);
