@@ -416,12 +416,11 @@ function buildStreets(){
   // local axes: +z along the street, x across it
   const up=new THREE.Mesh(new THREE.BoxGeometry(9,h-3.6,6.9),[wm,wm,roof,roof,wm,wm]);up.position.y=3.6+(h-3.6)/2;g.add(up);
   const shop=new THREE.Mesh(new THREE.BoxGeometry(8.4,3.6,6.9),dark);shop.position.y=1.8;g.add(shop);
-  const front=side<0?1:-1;
+  const front=side<0?-1:1;
   const board=new THREE.Mesh(new THREE.PlaneGeometry(6.2,1.1),sign2(name,fg_,tx_));board.position.set(front*4.62,3.35,0);board.rotation.y=front*Math.PI/2;g.add(board);
   if(i%2==0){const v=new THREE.Mesh(new THREE.PlaneGeometry(1.1,4.2),sign2(name,fg_,tx_,0,0,true));v.position.set(front*5.2,7.4,1.5);g.add(v)}
   const c=beside(q,u,base);g.position.set(c[0],base,c[2]);g.rotation.y=rot;
-  // with +z forward, local +x points left of travel
-  g.scale.x=-1;S.add(g)});
+  S.add(g)});
  // harbour road: overpass on the left, palms and green construction fence on the right
  const z=walkLine(ZHONG1,4),deck=[],band_=[],pier=[],fence=[],Z=(q,u,h)=>beside(q,u,ground(q.x,q.z)+h);
  const quad3=(arr,a,b,u0,h0,u1,h1)=>arr.push(...Z(a,u0,h0),...Z(a,u1,h1),...Z(b,u0,h0),...Z(a,u1,h1),...Z(b,u1,h1),...Z(b,u0,h0));
