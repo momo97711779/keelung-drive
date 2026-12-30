@@ -203,8 +203,8 @@ function buildRoads(els){
    strip(white,a,b,a.R-.45,b.R-.45,.18,.09);strip(a.m==null?yellow:white,a,b,a.L+.45,b.L+.45,.18,.09);
    if(a.m!=null&&b.m!=null){for(const e of[-.2,.2])strip(yellow,a,b,a.m+e,b.m+e,.15,.1);since+=5;if(since>=10){since=0;const c=pt(b,b.m,.45);posts.push([c.x,c.y,c.z])}}
    // lane dashes, counted out from the median (or from the left edge)
-   if(i%2==0){const from=a.m!=null?a.m+.4:a.L+.5,n=Math.round((a.R-.5-from)/3.4);for(let j=1;j<n;j++){const u=from+j*(a.R-.5-from)/n;strip(white,a,b,u,u,.14,.09)}
-    if(a.m!=null){const to=a.m-.4,k=Math.round((to-a.L-.5)/3.4);for(let j=1;j<k;j++){const u=to-j*(to-a.L-.5)/k;strip(white,a,b,u,u,.14,.09)}}}
+   if(i%2==0){if(a.m!=null&&b.m!=null){for(const e of[-1,1])for(let j=1;j<4;j++){const u=a.m+e*(.4+j*3.4),end=e>0?a.R:a.L;if((end-u)*e>2.4)strip(white,a,b,u,b.m+e*(.4+j*3.4),.14,.09)}}
+    else for(let u=a.L+3.9;u<a.R-2.4;u+=3.4)strip(white,a,b,u,u,.14,.09)}
    if(a.y-ground(a.x,a.z)>3.5)for(const[ua,ub]of[[a.L,b.L],[a.R,b.R]]){const A=pt(a,ua,0),B=pt(b,ub,0),m=at(A,B,.5);
     if((grid.get(Math.floor(m.x/CELL)+','+Math.floor(m.z/CELL))||[]).some(o=>{if(!/^motorway/.test(o.hw))return false;const dx=o.b.x-o.a.x,dz=o.b.z-o.a.z,t=((m.x-o.a.x)*dx+(m.z-o.a.z)*dz)/(dx*dx+dz*dz||1);return t>=0&&t<=1&&!inCor(o.a.x+dx*t,o.a.z+dz*t,m.y)&&Math.hypot(m.x-o.a.x-dx*t,m.z-o.a.z-dz*t)<o.w/2&&Math.abs(o.a.y+(o.b.y-o.a.y)*t-m.y)<2}))continue;
     const up=(arr,y0,y1)=>arr.push(A.x,A.y+y0,A.z,B.x,B.y+y0,B.z,A.x,A.y+y1,A.z,B.x,B.y+y0,B.z,B.x,B.y+y1,B.z,A.x,A.y+y1,A.z);up(parapet,0,.9);up(barrier,.9,2.3)}}}
@@ -432,14 +432,21 @@ function drawMap(){mc.clearRect(0,0,260,260);mc.save();mc.beginPath();mc.arc(130
  const q=goals[g];if(q){mc.strokeStyle='#ffd23f';mc.lineWidth=4;mc.setLineDash([10,8]);mc.beginPath();mc.moveTo(x,z);mc.lineTo(q.x,q.z);mc.stroke();mc.setLineDash([])}
  mc.restore();mc.fillStyle='#ff5a3c';mc.beginPath();mc.moveTo(130,115);mc.lineTo(140,142);mc.lineTo(120,142);mc.fill()}
 
+// which elevated stretch of the two-way main line is the car on, and how far across it
+function freeway(x,z,y){for(const q of window.corridor||[]){if(q.m==null)continue;const dx=x-q.x,dz=z-q.z;if(Math.abs(dx*q.d[0]+dz*q.d[1])>3.5||Math.abs(y-q.y)>2.5||q.y-ground(q.x,q.z)<3)continue;const u=-dx*q.d[1]+dz*q.d[0];if(u>q.L-1&&u<q.R+1)return{q,u}}return null}
+
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!ready)return;
  if(run){t+=dt;
   if(key.u)v+=9*dt;if(key.d)v-=(v>0?22:7)*dt;v*=1-(key.u?.22:.5)*dt;v=Math.max(-7,Math.min(30,v));
   const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Math.min(1,v/7))/(1+Math.abs(v)/28);
-  const steps=2;for(let i=0;i<steps;i++){x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
+  const steps=2;for(let i=0;i<steps;i++){const lane=freeway(x,z,y);x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
    const n=connected(x,z),max=Math.max(1,n.s.w/2-1);if(n.d>max){x=n.qx+(x-n.qx)*max/n.d;z=n.qz+(z-n.qz)*max/n.d;v*=1-.8*dt}
-   y=n.y}
+   y=n.y;
+   // on the freeway: no crossing the median, no turning back against traffic
+   const f=lane&&freeway(x,z,y);if(f){const{q,u}=f,side=lane.u>lane.q.m?1:-1,short=q.m+side*1.2-u;
+    if(short*side>0){x-=q.d[1]*short;z+=q.d[0]*short;v*=1-.8*dt}
+    const way=Math.atan2(q.d[0]*side,q.d[1]*side),off=Math.atan2(Math.sin(a-way),Math.cos(a-way));if(Math.abs(off)>1.2)a=way+Math.sign(off)*1.2}}
   const q=goals[g];if(q&&Math.hypot(x-q.x,z-q.z)<12&&Math.abs(y-q.y)<5){g++;if(g==goals.length){run=false;const s=t.toFixed(1);result=`我在「開進基隆」花 ${s} 秒，從國道一路開到廟口！`;$('h').textContent='抵達！';$('p').textContent=`成績 ${s} 秒`;$('start').textContent='再跑一次';$('share').hidden=false;$('share').textContent='複製成績';$('panel').hidden=false;for(const k in key)key[k]=false}}
  }
  const q=goals[g];ring.visible=!!q;if(q){ring.position.set(q.x,q.y+4,q.z);ring.rotation.y+=dt*2}
