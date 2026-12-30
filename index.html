@@ -112,8 +112,9 @@ const P=(s,u,dy=0)=>{const q=at(s);return[q.x-q.dz*u,q.y+dy,q.z+q.dx*u]};
 
 // cross-section, laid out from the reference drive. u=0 is the lane you drive in
 function section(s){
- if(s<150)return{L:-5.8,R:3,lo:-4.4,hi:2,kind:'fwy'};
- if(s<360)return{L:-13.4,R:3.4,lo:-4.6,hi:2,kind:'fwy',med:-5.6};
+ const wr=2.2+4*Math.max(0,Math.min(1,(s-250)/150)); // the right wall peels away and a lane appears
+ if(s<150)return{L:-5.8,R:wr,lo:-4.4,hi:1.3,kind:'fwy'};
+ if(s<400)return{L:-13.4,R:wr,lo:-4.6,hi:wr-1.1,kind:'fwy',med:-5.6};
  if(s<F1-290)return{L:-13.4,R:6.2,lo:-4.6,hi:5.2,kind:'fwy3',med:-5.6};
  if(s<F1)return{L:-10,R:3,lo:-1.2,hi:2,kind:'ramp',med:-2.4};
  if(s<F1+34)return{L:-10,R:8,lo:-1,hi:2.5,kind:'cross'};
@@ -161,12 +162,12 @@ function buildRoad(){
   if(c.walk){strip(walk,s,e,c.L-c.walk,c.L,.16);fence(conc,s,e,c.L,0,.16);if(c.kind!='zhong'){strip(walk,s,e,c.R,c.R+c.walk,.16);fence(conc,s,e,c.R,0,.16)}}}
  // ---- freeway ----
  const post=(s,u)=>box(posts,s,s+.18,u-.09,u+.09,0,.85);
- line(0,150,-5.1,Y);dash(0,150,-1.7);line(150,F1-290,-1.7,W,.18);dash(150,F1-290,-2.05,3,5);line(0,150,1.9);line(150,360,3,W,.18);line(150,F1,-9);line(150,F1,-13,W);
+ line(0,150,-5.1,Y);dash(0,150,-1.7);line(150,F1-290,-1.7,W,.18);dash(150,F1-290,-2.05,3,5);for(let k=0;k<F1-290;k+=STEP)line(k,k+STEP,section(k).R-.4,W,.18);line(150,F1,-9);line(150,F1,-13,W);
  dbl(150,F1-290,-5.6);for(let s=150;s<F1-290;s+=3.5){post(s,-5.6);strip(Y,s,s+.25,-5.9,-5.3,.085)}
  num(140,0,'50');num(140,-3.4,'50');
- for(const s of[212,266])for(let i=0;i<5;i++)strip(W,s+i*.7,s+i*.7+.22,-5.1,2.9,.09);
+ for(const s of[212,266])for(let i=0;i<5;i++)strip(W,s+i*.7,s+i*.7+.22,-5.1,section(s).R-.4,.09);
  word(232,0,'慢');word(232,-3.4,'慢');word(286,0,'慢');word(286,-3.4,'慢');
- dash(150,F1-290,1.7,1.6,2.4,.32);line(360,F1-290,5.6);
+ dash(256,F1-290,1.7,1.6,2.4,.32);
  arrow(350,-3.4,'sl');arrow(350,0,'s');word(365,0,'東');word(365,-3.4,'西');arrow(420,-3.4,'sl');arrow(420,0,'s');arrow(420,3.4,'sr');
  // gore where the right branch leaves
  for(let s=F1-290;s<F1-240;s+=3.5)strip(W,s,s+.8,2.8,6,.08);
@@ -312,7 +313,7 @@ function buildFurniture(){
  gantry(318);for(let y_=6.9;y_<8.2;y_+=.3){const c_=section(318),f=(y_-6.9)/1.3;for(let u_=c_.L;u_<c_.R;u_+=1.9)box(steel,318.35,318.45,u_+f*.95-.07,u_+f*.95+.07,y_,y_+.3)}
  sb(318,1.1,5,3.8,5.5,'#157a4a',['↑ 東岸高架橋|Dong-an Viaduct','↑ ② 濱海公路|Coast Freeway','西岸高架橋 ↗|Shi-an Viaduct']);
  sb(318,-6.3,4.4,2.2,6,'#1c5fa8',['↑ 基隆車站|Keelung Station','↑ 基隆廟口夜市|Keelung Night Market|#6b4328']);
- box(steel,318,318.12,3.7,3.82,0,6);sb(317.9,3.75,.75,3.4,2.4,'#157a4a',['西','岸','高','架','橋','靠','右']);sb(317.8,4.75,1.2,2.6,2.9,'#1c4f9c',['P','西','三','↗']);
+ const er=section(318).R;box(steel,318,318.12,er+.3,er+.42,0,6);sb(317.9,er+.35,.75,3.4,2.4,'#157a4a',['西','岸','高','架','橋','靠','右']);sb(317.8,er+1.35,1.2,2.6,2.9,'#1c4f9c',['P','西','三','↗']);
  const sign40=mat('s40',()=>new THREE.MeshBasicMaterial({transparent:true,map:tex(128,128,k=>{k.fillStyle='#fff';k.beginPath();k.arc(64,64,60,0,7);k.fill();k.strokeStyle='#d5271c';k.lineWidth=13;k.beginPath();k.arc(64,64,54,0,7);k.stroke();k.fillStyle='#111';k.font='900 60px sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText('40',64,68)})}));
  quad(sign40,P(317.8,-3.5,6.4),P(317.8,-1.6,6.4),P(317.8,-3.5,8.3),P(317.8,-1.6,8.3));
  const girder=color(0x6f9a90);
