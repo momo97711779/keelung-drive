@@ -145,7 +145,7 @@ function buildRoads(els){
  const side=(q,[dx,dz],off,dy=0)=>[q.x-dz*off,q.y+dy,q.z+dx*off];
  const quad=(arr,a,b,off,w,dy)=>{const d=dirOf(a,b),A=side(a,d,off-w/2,dy),B=side(a,d,off+w/2,dy),C_=side(b,d,off-w/2,dy),D=side(b,d,off+w/2,dy);arr.push(...A,...B,...C_,...B,...D,...C_)};
  const disc=(n,r,dy)=>{for(let i=0;i<12;i++){const p=i/12*Math.PI*2,q=(i+1)/12*Math.PI*2;road.push(n.x,n.y+dy,n.z,n.x+Math.cos(q)*r,n.y+dy,n.z+Math.sin(q)*r,n.x+Math.cos(p)*r,n.y+dy,n.z+Math.sin(p)*r)}};
- const edges=[],paint=[],fwp=[];
+ const edges=[],paint=[],fwp=[],dashes=[];
  for(const w of ways){const t=w.tags,W=w.width,free=/^motorway/.test(t.highway),lw=(W-(free?2.4:.8))/w.lanes,name=t.name||t.ref||'';
   let run=0,lamp=0,post=0,pier=0,named=20;
   for(let i=1;i<w.nodes.length;i++){const A=nodes.get(w.nodes[i-1]),B=nodes.get(w.nodes[i]),len=Math.hypot(B.x-A.x,B.z-A.z);if(len<.05)continue;const d=dirOf(A,B),steps=Math.ceil(len/4);
@@ -160,7 +160,7 @@ function buildRoads(els){
      if(!free)for(const e of[-1,1])quad(W>7?white:yellow,p,c,e*(W/2-.35),.15,.07);
      const split=w.one?0:w.lanes/2;
      if(!w.one&&W>6)for(const e of[-.14,.14])quad(yellow,p,c,e,.13,.08);
-     for(let j=1;j<w.lanes;j++){if(!w.one&&j==split)continue;if(run%10<4)quad(white,p,c,-(w.lanes*lw)/2+j*lw,.14,.07)}
+     for(let j=1;j<w.lanes;j++){if(!w.one&&j==split)continue;if(run%10<4){const o=-(w.lanes*lw)/2+j*lw;if(free)dashes.push({p,c,o,w});else quad(white,p,c,o,.14,.07)}}
      if(named>35&&named<39&&(free||t.maxspeed))paint.push({text:t.maxspeed||'50',p,d,off:w.one?0:W/4,y:.09,col:'#f0b323'})}
     if(!w.ramp&&!high&&!free)for(const e of[-1,1]){edges.push({list:walk,a:p,b:c,off:e*(W/2+1.1),way:w});if(W>=9&&mid>clearA&&mid<len-clearB)quad(red,p,c,e*(W/2-.12),.16,.09)}
     if(high&&!free){for(const e of[-1,1])edges.push({list:barrier,a:p,b:c,off:e*(W/2+.1),way:w})}
@@ -185,17 +185,32 @@ function buildRoads(els){
     if(W>=10&&len>25&&name)gantry(at(N,M,Math.min(len,back+16)/len),dd,W,name)}
   }
   disc(nodes.get(w.nodes[0]),W/2,-.01);disc(nodes.get(w.nodes[w.nodes.length-1]),W/2,-.01)}
- // is the opposite carriageway on the left? then join the two into one deck
- let pc=0,sc=0;
- for(const f of fwp){const mx=(f.a.x+f.b.x)/2,mz=(f.a.z+f.b.z)/2,my=(f.a.y+f.b.y)/2;let gap=null;
-  for(const o of fwp){if(o.way==f.way||f.d[0]*o.d[0]+f.d[1]*o.d[1]>-.9)continue;const dx=(o.a.x+o.b.x)/2-mx,dz=(o.a.z+o.b.z)/2-mz,lat=-(dx*-f.d[1]+dz*f.d[0]),along=dx*f.d[0]+dz*f.d[1];
-   if(Math.abs(along)<6&&lat>2&&lat<28&&Math.abs((o.a.y+o.b.y)/2-my)<2&&(gap==null||lat<gap))gap=lat}
-  if(gap!=null){const half=gap/2,extra=half-f.W/2;if(extra>0)quad(road,f.a,f.b,-(f.W/2+extra/2),extra+.3,0);if(f.line)quad(yellow,f.a,f.b,-(half-.22),.16,.09);
-   if((pc+=Math.hypot(f.b.x-f.a.x,f.b.z-f.a.z))>6&&(f.d[1]>0)){pc=0;posts.push(side(f.a,f.d,-half,.45))}}
-  else if(f.line)quad(yellow,f.a,f.b,-(f.W/2-.35),.16,.07);
-  if(f.line)quad(white,f.a,f.b,f.W/2-.35,.18,.07);
-  if(f.high)for(const e of gap!=null?[1]:[-1,1])edges.push({list:barrier,a:f.a,b:f.b,off:e*(f.W/2+.1),way:f.way});
-  if(f.way.tags.highway=='motorway_link'&&f.line&&(sc+=Math.hypot(f.b.x-f.a.x,f.b.z-f.a.z))>260){sc=0;gantry(f.a,f.d,f.W,'50')}}
+ // Freeway markings. Ramps and merges overlap, so: no line inside another carriageway, one median only.
+ ways.forEach((w,i)=>w.ord=i);
+ const inside=(x,z,y,way,margin,earlier)=>(grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[]).some(o=>{if(o.way==way||!/^motorway/.test(o.hw)||(earlier&&o.way.ord>way.ord))return false;const dx=o.b.x-o.a.x,dz=o.b.z-o.a.z,t=Math.max(0,Math.min(1,((x-o.a.x)*dx+(z-o.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-o.a.x-dx*t,z-o.a.z-dz*t)<o.w/2-margin&&Math.abs(o.a.y+(o.b.y-o.a.y)*t-y)<2});
+ const clean=(arr,a,b,off,w,dy,way,margin,earlier)=>{const d=dirOf(a,b),q=side(at(a,b,.5),d,off);if(!inside(q[0],q[2],q[1],way,margin,earlier))quad(arr,a,b,off,w,dy)};
+ for(const q of dashes)clean(white,q.p,q.c,q.o,.14,.07,q.w,.3,true);
+ // opposite carriageway to the left of a piece: distance to its centreline, measured on its real geometry
+ const gapAt=f=>{const m=at(f.a,f.b,.5);let best=null;for(const o of fwp){if(o.way==f.way||f.d[0]*o.d[0]+f.d[1]*o.d[1]>-.9)continue;const dx=o.b.x-o.a.x,dz=o.b.z-o.a.z,l2=dx*dx+dz*dz||1,t=((m.x-o.a.x)*dx+(m.z-o.a.z)*dz)/l2;if(t<-.1||t>1.1)continue;
+   const qx=o.a.x+dx*t-m.x,qz=o.a.z+dz*t-m.z,lat=-(qx*-f.d[1]+qz*f.d[0]);if(lat>2&&lat<28&&Math.abs(o.a.y+(o.b.y-o.a.y)*t-m.y)<2&&(best==null||lat<best))best=lat}return best};
+ const byWay=new Map();for(const f of fwp){f.gap=gapAt(f);if(!byWay.has(f.way))byWay.set(f.way,[]);byWay.get(f.way).push(f)}
+ const posted=[],signs=[];
+ for(const list of byWay.values()){
+  // half-gap, averaged along the road so the median runs straight
+  const half=list.map((f,i)=>{if(f.gap==null)return null;const v=list.slice(Math.max(0,i-8),i+9).map(o=>o.gap).filter(g=>g!=null);return v.reduce((q,g)=>q+g,0)/v.length/2});
+  let prev=null,since=0;
+  list.forEach((f,i)=>{const h=half[i],way=f.way;
+   if(f.line)clean(white,f.a,f.b,f.W/2-.35,.18,.07,way,.6);
+   if(h==null){prev=null;if(f.line)clean(yellow,f.a,f.b,-(f.W/2-.35),.16,.07,way,.6)}
+   else{const extra=h-f.W/2;if(extra>0)quad(road,f.a,f.b,-(f.W/2+extra/2),extra+.3,0);
+    // only the northbound (into the city) side draws the shared median, and only the lane group next to it
+    const q=side(at(f.a,f.b,.5),f.d,-h+1.5),owner=f.d[1]<0&&!(h>f.W/2+1&&inside(q[0],q[2],q[1],way,.3));
+    if(owner){const a2=side(f.a,f.d,-h),b2=side(f.b,f.d,-h),A={x:a2[0],y:a2[1],z:a2[2]},B={x:b2[0],y:b2[1],z:b2[2]},from=prev&&Math.hypot(prev.x-A.x,prev.z-A.z)<3?prev:A;
+     for(const e of[-.18,.18])quad(yellow,from,B,e,.14,.09);prev=B;
+     since+=Math.hypot(B.x-from.x,B.z-from.z);if(since>8&&!posted.some(o=>Math.hypot(o[0]-B.x,o[2]-B.z)<6)){since=0;const post=[B.x,B.y+.45,B.z];posted.push(post);posts.push(post)}}
+    else prev=null}
+   if(f.high)for(const e of h!=null?[1]:[-1,1])edges.push({list:barrier,a:f.a,b:f.b,off:e*(f.W/2+.1),way});
+   if(way.tags.highway=='motorway_link'&&f.line&&!signs.some(o=>Math.hypot(o.x-f.a.x,o.z-f.a.z)<220)){signs.push(f.a);gantry(f.a,f.d,f.W,'50')}})}
  // kerbs and barriers only where they would not block another road
  const covered=(x,z,y,way)=>(grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||[]).some(s=>{if(s.way==way)return false;const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-s.a.x-dx*t,z-s.a.z-dz*t)<s.w/2+.4&&Math.abs(s.a.y+(s.b.y-s.a.y)*t-y)<3});
  for(const e of edges){const d=dirOf(e.a,e.b),A=side(e.a,d,e.off),B=side(e.b,d,e.off);
@@ -214,7 +229,8 @@ function buildRoads(els){
  for(const h of heads){const g=new THREE.Group();g.add(new THREE.Mesh(hg,lam(0x1c1f22)));[0x2bd66b,0x4a3a10,0x4a1512].forEach((c,i)=>{const m=new THREE.Mesh(dot,new THREE.MeshBasicMaterial({color:c}));m.position.set((i-1)*.5,0,-.19);m.rotation.y=Math.PI;g.add(m)});g.position.set(...h.p);g.rotation.y=Math.atan2(h.d[0],h.d[1]);S.add(g)}
  const pm=lam(0x9a9e9f);for(const[x,y,z,h]of pillars){const m=new THREE.Mesh(new THREE.BoxGeometry(2,h-.3,2),pm);m.position.set(x,y+(h-.3)/2,z);S.add(m)}
  const cache=new Map();
- for(const q of paint){const key=q.text+q.col;let mat=cache.get(key);if(!mat){const icon=/^(as|al|ar|moto)$/.test(q.text),num=/^\d+$/.test(q.text),ch=[...q.text],h=icon||num?256:ch.length*128;
+ const placed=[];
+ for(const q of paint){if(/^\d+$/.test(q.text)){if(placed.some(o=>Math.hypot(o.x-q.p.x,o.z-q.p.z)<70))continue;placed.push(q.p)}const key=q.text+q.col;let mat=cache.get(key);if(!mat){const icon=/^(as|al|ar|moto)$/.test(q.text),num=/^\d+$/.test(q.text),ch=[...q.text],h=icon||num?256:ch.length*128;
    mat={L:q.text=='moto'?3:icon||num?5:ch.length*2,w:q.text=='moto'?2:q.text[0]=='a'?1.6:2.2,m:new THREE.MeshBasicMaterial({map:tex(128,h,k=>{k.fillStyle=k.strokeStyle=q.col;k.textAlign='center';k.textBaseline='middle';
     const poly=pts=>{k.beginPath();pts.forEach(([x,y],i)=>i?k.lineTo(x,y):k.moveTo(x,y));k.fill()};
     if(q.text=='as')poly([[64,6],[104,90],[78,90],[78,250],[50,250],[50,90],[24,90]]);
