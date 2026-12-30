@@ -379,6 +379,60 @@ function connected(x,z){if(!links){links=new Map();for(const s of segs)for(const
   const reach=seen.get(s)+Math.hypot(dx,dz);if(reach<24)for(const p of[s.a,s.b])for(const n of links.get(ek(p))||[])if(!seen.has(n)){seen.set(n,reach);q.push(n)}}
  current=best.s;return best}
 
+// ---------- hand-built streets (laid out from on-site reference, shop names are only categories) ----------
+const XIAO2=[[25.12866,121.73951],[25.1291,121.7398],[25.12955,121.74009],[25.12998,121.74037],[25.13043,121.74066],[25.13082,121.74091]];
+const ZHONG1=[[25.13100,121.74092],[25.13117,121.74059],[25.13140,121.74012],[25.13158,121.73975]];
+function walkLine(pts,step){const p=pts.map(q=>toXZ(...q)),out=[];for(let i=1;i<p.length;i++){const[ax,az]=p[i-1],[bx,bz]=p[i],l=Math.hypot(bx-ax,bz-az),d=[(bx-ax)/l,(bz-az)/l];for(let t=0;t<l;t+=step)out.push({x:ax+d[0]*t,z:az+d[1]*t,d})}return out}
+// offsets are metres to the right of the driving direction
+const beside=(q,u,y)=>[q.x-q.d[1]*u,(y||0),q.z+q.d[0]*u];
+const XL=-6.2,XR=9.2;
+const inStreet=(x,z)=>walkLine(XIAO2,4).some(q=>{const dx=x-q.x,dz=z-q.z;if(Math.abs(dx*q.d[0]+dz*q.d[1])>3)return false;const u=-dx*q.d[1]+dz*q.d[0];return u>XL-2.5&&u<XR+2.5});
+function buildStreets(){
+ const geo=(arr,color,o={})=>{if(!arr.length)return;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,side:2,...o})))};
+ const road=[],walk=[],white=[],yellow=[],red=[],line=walkLine(XIAO2,3),Y=(q,u,dy)=>beside(q,u,ground(q.x,q.z)+.25+dy);
+ const band=(arr,a,b,u0,u1,dy)=>arr.push(...Y(a,u0,dy),...Y(a,u1,dy),...Y(b,u0,dy),...Y(a,u1,dy),...Y(b,u1,dy),...Y(b,u0,dy));
+ for(let i=1;i<line.length;i++){const a=line[i-1],b=line[i];
+  band(road,a,b,XL,XR,.12);band(walk,a,b,XL-2.4,XL,.14);band(walk,a,b,XR,XR+2.4,.14);
+  for(const u of[XL+.25,XR-.25])band(red,a,b,u-.09,u+.09,.15);
+  for(const u of[2.05,2.4])band(yellow,a,b,u-.07,u+.07,.15);
+  if(i%3==0)for(const u of[-1.8,5.8])band(white,a,b,u-.07,u+.07,.15);
+  band(white,a,b,XL+2.2,XL+2.34,.15)}
+ // motorcycle waiting box, stop line and left-turn arrow at the first junction
+ const at=walkLine(XIAO2,1),mark=(m0,m1,u0,u1)=>{for(let i=m0;i<m1;i++)band(white,at[i],at[i+1],u0,u1,.16)};
+ mark(62,63,-1.8,2);mark(56,57,-1.8,2);mark(56,63,-1.8,-1.65);mark(56,63,1.85,2);mark(64,65,-1.8,2);
+ const q=at[47],T=(f,u)=>{const p=at[47+f];return beside(p,u,ground(p.x,p.z)+.41)};
+ white.push(...T(0,-.1),...T(0,.15),...T(5,-.1),...T(0,.15),...T(5,.15),...T(5,-.1), ...T(4,-.9),...T(5,.15),...T(3,.15), ...T(3,-.9),...T(4,-1.5),...T(5,-.9));
+ geo(road,0x5b5d60);geo(walk,0x9a968e);geo(white,0xe8e8e2);geo(yellow,0xe6a823);geo(red,0xc2362b);
+ // shophouses: 4 to 7 floors, category signs
+ const walls=['#cfc6b8','#b7bdbb','#9c6f5e','#dcd8cf','#8f9b8e','#bfae92','#c9a99c','#a7b3c0'].map(c=>new THREE.MeshLambertMaterial({map:upper(c)}));
+ const sign2=(text,bg,fg,w,h,vertical)=>new THREE.MeshBasicMaterial({map:tex(vertical?64:256,vertical?256:64,k=>{k.fillStyle=bg;k.fillRect(0,0,256,256);k.fillStyle=fg;k.textAlign='center';k.textBaseline='middle';const c=[...text];if(vertical){k.font='900 '+Math.min(50,240/c.length)+'px sans-serif';c.forEach((ch,i)=>k.fillText(ch,32,(i+.5)*256/c.length))}else{k.font='900 44px sans-serif';k.fillText(text,128,34,240)}}),side:2});
+ const L=['服飾','寢具','服飾','鞋店','皮件','藥局','茶飲','牛肉麵','律師事務所','按摩'],R=['藥局','自助洗衣','服飾','電腦','銀樓','牙科','小吃','眼鏡','銀行','飯店'];
+ const cols=[['#f4f1e8','#222'],['#1f6f54','#fff'],['#a32018','#fff'],['#e0b01e','#7a1a12'],['#1d4f8b','#fff'],['#222','#e8c36a']];
+ const slab=walkLine(XIAO2,7);
+ for(const[side,list]of[[-1,L],[1,R]])slab.forEach((q,i)=>{if(i<3||i%11==10)return;const face=side<0?XL-2.4:XR+2.4,u=face+side*4.5,name=list[i%list.length],[fg_,tx_]=cols[(i+(side>0?2:0))%cols.length];
+  const floors=name=='飯店'?11:4+(i*7+(side>0?3:0))%4,h=floors*3.2,base=ground(q.x,q.z),rot=Math.atan2(q.d[0],q.d[1]);
+  const wm=walls[(i*3+(side>0?5:0))%walls.length].clone();wm.map=wm.map.clone();wm.map.needsUpdate=true;wm.map.repeat.set(1.5,floors-1);
+  const g=new THREE.Group(),dark=new THREE.MeshLambertMaterial({color:0x33383b}),roof=new THREE.MeshLambertMaterial({color:0x777a7c});
+  // local axes: +z along the street, x across it
+  const up=new THREE.Mesh(new THREE.BoxGeometry(9,h-3.6,6.9),[wm,wm,roof,roof,wm,wm]);up.position.y=3.6+(h-3.6)/2;g.add(up);
+  const shop=new THREE.Mesh(new THREE.BoxGeometry(8.4,3.6,6.9),dark);shop.position.y=1.8;g.add(shop);
+  const front=side<0?1:-1;
+  const board=new THREE.Mesh(new THREE.PlaneGeometry(6.2,1.1),sign2(name,fg_,tx_));board.position.set(front*4.62,3.35,0);board.rotation.y=front*Math.PI/2;g.add(board);
+  if(i%2==0){const v=new THREE.Mesh(new THREE.PlaneGeometry(1.1,4.2),sign2(name,fg_,tx_,0,0,true));v.position.set(front*5.2,7.4,1.5);g.add(v)}
+  const c=beside(q,u,base);g.position.set(c[0],base,c[2]);g.rotation.y=rot;
+  // with +z forward, local +x points left of travel
+  g.scale.x=-1;S.add(g)});
+ // harbour road: overpass on the left, palms and green construction fence on the right
+ const z=walkLine(ZHONG1,4),deck=[],band_=[],pier=[],fence=[],Z=(q,u,h)=>beside(q,u,ground(q.x,q.z)+h);
+ const quad3=(arr,a,b,u0,h0,u1,h1)=>arr.push(...Z(a,u0,h0),...Z(a,u1,h1),...Z(b,u0,h0),...Z(a,u1,h1),...Z(b,u1,h1),...Z(b,u0,h0));
+ for(let i=1;i<z.length;i++){const a=z[i-1],b=z[i];quad3(deck,a,b,-15,6.2,-8,6.2);quad3(deck,a,b,-15,7.1,-8,7.1);quad3(band_,a,b,-8,6.2,-8,7.6);quad3(band_,a,b,-15,6.2,-15,7.6);quad3(fence,a,b,7.2,0,7.2,1.5);
+  if(i%6==0){const p=Z(a,-11.5,3.1);pier.push(p)}}
+ geo(deck,0xd9d5b8);geo(band_,0xe0c878);geo(fence,0x3f9d5a,{transparent:true,opacity:.75});
+ instances(new THREE.BoxGeometry(1.6,6.2,1.6),0xd9d5b8,pier);
+ const trunks=[],leaves=[];z.forEach((q,i)=>{if(i%3==1){const p=Z(q,9,0);trunks.push([p[0],p[1]+2.6,p[2]]);leaves.push([p[0],p[1]+5.4,p[2]])}});
+ instances(new THREE.CylinderGeometry(.18,.28,5.2,7),0x8a7658,trunks);
+ for(const p of leaves)for(let k=0;k<7;k++){const f=new THREE.Mesh(new THREE.ConeGeometry(.35,2.6,4),new THREE.MeshLambertMaterial({color:0x3e7d3a}));f.position.set(p[0],p[1],p[2]);f.rotation.order='YXZ';f.rotation.y=k*.9;f.rotation.x=1.9;f.translateY(1.2);S.add(f)}}
+
 // ---------- landmarks ----------
 function sign(text,x,z,h,w,bg){const c=document.createElement('canvas');c.width=512;c.height=128;const k=c.getContext('2d');if(bg){k.fillStyle=bg;k.fillRect(0,0,512,128)}k.fillStyle='#fff';k.font='900 '+(bg?76:110)+'px sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText(text,256,68,500);
  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.position.set(x,ground(x,z)+h,z);s.scale.set(w,w/4,1);S.add(s);return s}
@@ -468,7 +522,7 @@ requestAnimationFrame(loop);
   $('p').textContent='載入基隆地形…';await loadDem();
   $('p').textContent='載入道路與建物…（第一次約需半分鐘）';const osm=await loadOSM();
   $('p').textContent='蓋房子中…';await new Promise(r=>setTimeout(r,30));
-  flattenDem();buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements.concat(fillFrontage(osm.elements)));buildLandmarks();
+  flattenDem();buildRoads(osm.elements);buildTerrain();buildBuildings(osm.elements.concat(fillFrontage(osm.elements)).filter(e=>!(e.tags?.building&&e.geometry&&e.geometry.some(g=>inStreet(...toXZ(g.lat,g.lon))))));buildStreets();buildLandmarks();
   spawn=findSpawn();ready=true;reset();
   $('p').innerHTML='從國道下來，開到海洋廣場，再到廟口。<br>手機按下方按鈕，電腦用方向鍵或 WASD。'+(dem.size?'':'<br><small>地形載入失敗，先以平地顯示。</small>');
   $('start').disabled=false}catch(e){console.error(e);$('p').textContent='地圖資料載入失敗，伺服器可能忙碌。';$('start').textContent='重新載入';$('start').disabled=false}})();
