@@ -506,8 +506,8 @@ function drive(dt){const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Mat
  const nx=x+Math.sin(a)*v*dt,nz=z+Math.cos(a)*v*dt,oy=y,r=onRoute(nx,nz,y,2);let road=null;
  if(routeOk(r)){s=r.s;u=r.u;x=nx;z=nz;y=at(s).y;off=false;current=null;road=heading(at(s))}
  else{const n=segs.length&&(off||st)?connected(nx,nz):null,g_=n&&n.s,d_=g_&&[g_.b.x-g_.a.x,g_.b.z-g_.a.z];
-  const wrongWay=g_&&/^motorway/.test(g_.hw)&&g_.way.one&&(Math.sin(a)*d_[0]+Math.cos(a)*d_[1])*v<0;
-  if(n&&g_.seen&&!wrongWay&&n.d<g_.w/2-.6&&Math.abs(n.y-y)<2){x=nx;z=nz;y=n.y;off=true;road=Math.atan2(d_[0],d_[1]);if(Math.cos(a-road)<0)road+=Math.PI}
+  const wrongWay=g_&&g_.way.one&&(Math.sin(a)*d_[0]+Math.cos(a)*d_[1])*v<0;
+  if(n&&!wrongWay&&n.d<g_.w/2-.6&&Math.abs(n.y-y)<2){x=nx;z=nz;y=n.y;off=true;road=Math.atan2(d_[0],d_[1]);if(Math.cos(a-road)<0)road+=Math.PI}
   else if(off&&n){const k=n.d?Math.min(1,(g_.w/2-.8)/n.d):1;x=n.qx+(nx-n.qx)*k;z=n.qz+(nz-n.qz)*k;y=n.y;v*=1-1.2*dt;road=Math.atan2(d_[0],d_[1]);if(Math.cos(a-road)<0)road+=Math.PI}
   else{const q=at(s),h=heading(q),o=wrap(a-h);s=Math.max(4,Math.min(LEN-2,s+Math.cos(o)*v*dt));u=Math.max(section(s).lo,Math.min(section(s).hi,u-Math.sin(o)*v*dt));place();if(st)v*=1-.6*dt;road=heading(at(s))}}
  // gentle lane keeping so bends don't need constant correction
