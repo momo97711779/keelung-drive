@@ -440,13 +440,14 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/
  if(run){t+=dt;
   if(key.u)v+=9*dt;if(key.d)v-=(v>0?22:7)*dt;v*=1-(key.u?.22:.5)*dt;v=Math.max(-7,Math.min(30,v));
   const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Math.min(1,v/7))/(1+Math.abs(v)/28);
-  const steps=2;for(let i=0;i<steps;i++){const lane=freeway(x,z,y);x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
+  const steps=2;for(let i=0;i<steps;i++){const lane=freeway(x,z,y),px=x,pz=z;x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
    const n=connected(x,z),max=Math.max(1,n.s.w/2-1);if(n.d>max){x=n.qx+(x-n.qx)*max/n.d;z=n.qz+(z-n.qz)*max/n.d;v*=1-.8*dt}
    y=n.y;
    // on the freeway: no crossing the median, no turning back against traffic
    const f=lane&&freeway(x,z,y);if(f){const{q,u}=f,side=lane.u>lane.q.m?1:-1,short=q.m+side*1.2-u;
     if(short*side>0){x-=q.d[1]*short;z+=q.d[0]*short;v*=1-.8*dt}
-    const way=Math.atan2(q.d[0]*side,q.d[1]*side),off=Math.atan2(Math.sin(a-way),Math.cos(a-way));if(Math.abs(off)>1.2)a=way+Math.sign(off)*1.2}}
+    const way=Math.atan2(q.d[0]*side,q.d[1]*side),off=Math.atan2(Math.sin(a-way),Math.cos(a-way));// head-on entry from the city end: stop instead of spinning the car round
+    if(v>0&&Math.abs(off)>2.2){x=px;z=pz;v=0}else if(v>0&&Math.abs(off)>1.2)a=way+Math.sign(off)*1.2}}
   const q=goals[g];if(q&&Math.hypot(x-q.x,z-q.z)<12&&Math.abs(y-q.y)<5){g++;if(g==goals.length){run=false;const s=t.toFixed(1);result=`我在「開進基隆」花 ${s} 秒，從國道一路開到廟口！`;$('h').textContent='抵達！';$('p').textContent=`成績 ${s} 秒`;$('start').textContent='再跑一次';$('share').hidden=false;$('share').textContent='複製成績';$('panel').hidden=false;for(const k in key)key[k]=false}}
  }
  const q=goals[g];ring.visible=!!q;if(q){ring.position.set(q.x,q.y+4,q.z);ring.rotation.y+=dt*2}
