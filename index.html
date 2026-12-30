@@ -283,7 +283,7 @@ function branch(s,u){const side=u<0?-1:1,c=section(s),edge=side>0?c.R:c.L;
 // ---------- barriers, poles, signals, bridges, landmarks ----------
 const rndS=s=>{const v=Math.sin(s*12.9898)*43758.5453;return v-Math.floor(v)};
 function redBlock(s0,s1,u_){const m=mat('brick',()=>new THREE.MeshLambertMaterial({side:2,map:tex(128,128,k=>{k.fillStyle='#8e4438';k.fillRect(0,0,128,128);k.fillStyle='#a2584a';for(let y=0;y<128;y+=6)k.fillRect(0,y,128,1);k.fillStyle='#d8d5cc';k.fillRect(18,30,92,62);k.fillStyle='#35434a';k.fillRect(23,35,82,52);k.strokeStyle='#9aa0a2';k.lineWidth=2;for(let x=36;x<105;x+=13){k.beginPath();k.moveTo(x,35);k.lineTo(x,87);k.stroke()}k.fillStyle='#c9c6bd';k.fillRect(0,0,128,7)})}));
- const q=at(s0),base=q.g-q.y,top=19,fl=Math.round((top-base)/3.2),V=(s_,v,y_)=>P(s_,v,y_),face=(a,b,c,d,n)=>quad(m,a,b,c,d,[0,0,n,0,0,fl,n,fl]);
+ const q=RT[Math.round(s0/STEP)],base=q.g-q.y,top=19,fl=Math.round((top-base)/3.2),V=(s_,v,y_)=>P(s_,v,y_),face=(a,b,c,d,n)=>quad(m,a,b,c,d,[0,0,n,0,0,fl,n,fl]);
  face(V(s0,u_,base),V(s1,u_,base),V(s0,u_,top),V(s1,u_,top),14);for(const s_ of[s0,s1])face(V(s_,u_-11,base),V(s_,u_,base),V(s_,u_-11,top),V(s_,u_,top),3);
  quad(color(0x77706a),V(s0,u_,top),V(s1,u_,top),V(s0,u_-11,top),V(s1,u_-11,top));for(let s_=s0+3;s_<s1-6;s_+=13)box(color(0x8a3f34),s_,s_+6,u_-8,u_-3,top,top+2.6)}
 function buildFurniture(){
