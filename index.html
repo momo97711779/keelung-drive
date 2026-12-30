@@ -223,7 +223,7 @@ function buildRoads(els){
    if(h==null){prev=null;if(f.line)clean(yellow,f.a,f.b,-(f.W/2-.35),.16,.07,way,.6)}
    else{const extra=h-f.W/2;if(extra>0)quad(road,f.a,f.b,-(f.W/2+extra/2),extra+.3,0);
     // only the northbound (into the city) side draws the shared median, and only the lane group next to it
-    const q=side(at(f.a,f.b,.5),f.d,-h+1.5),owner=f.d[1]<0&&!(h>f.W/2+1&&inside(q[0],q[2],q[1],way,.3));
+    const q=side(at(f.a,f.b,.5),f.d,-h+1.5),owner=f.d[1]<0&&!inCor(...((c)=>[c[0],c[2],c[1]])(side(at(f.a,f.b,.5),f.d,-h)))&&!(h>f.W/2+1&&inside(q[0],q[2],q[1],way,.3));
     if(owner){const a2=side(f.a,f.d,-h),b2=side(f.b,f.d,-h),A={x:a2[0],y:a2[1],z:a2[2]},B={x:b2[0],y:b2[1],z:b2[2]},from=prev&&Math.hypot(prev.x-A.x,prev.z-A.z)<3?prev:A;
      for(const e of[-.18,.18])quad(yellow,from,B,e,.14,.09);prev=B;
      since+=Math.hypot(B.x-from.x,B.z-from.z);if(since>8&&!posted.some(o=>Math.hypot(o[0]-B.x,o[2]-B.z)<6)){since=0;const post=[B.x,B.y+.45,B.z];posted.push(post);posts.push(post)}}
