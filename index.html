@@ -113,7 +113,7 @@ const P=(s,u,dy=0)=>{const q=at(s);return[q.x-q.dz*u,q.y+dy,q.z+q.dx*u]};
 // cross-section, laid out from the reference drive. u=0 is the lane you drive in
 function section(s){
  if(s<150)return{L:-5.8,R:3,lo:-4.4,hi:2,kind:'fwy'};
- if(s<300)return{L:-13.4,R:3,lo:-4.6,hi:2,kind:'fwy',med:-5.6};
+ if(s<360)return{L:-13.4,R:3.4,lo:-4.6,hi:2,kind:'fwy',med:-5.6};
  if(s<F1-290)return{L:-13.4,R:6.2,lo:-4.6,hi:5.2,kind:'fwy3',med:-5.6};
  if(s<F1)return{L:-10,R:3,lo:-1.2,hi:2,kind:'ramp',med:-2.4};
  if(s<F1+34)return{L:-10,R:8,lo:-1,hi:2.5,kind:'cross'};
@@ -161,13 +161,13 @@ function buildRoad(){
   if(c.walk){strip(walk,s,e,c.L-c.walk,c.L,.16);fence(conc,s,e,c.L,0,.16);if(c.kind!='zhong'){strip(walk,s,e,c.R,c.R+c.walk,.16);fence(conc,s,e,c.R,0,.16)}}}
  // ---- freeway ----
  const post=(s,u)=>box(posts,s,s+.18,u-.09,u+.09,0,.85);
- line(0,150,-5.1,Y);dash(0,F1-290,-1.7);line(0,300,1.9);line(150,F1,-9);line(150,F1,-13,W);
- dbl(150,F1-290,-5.6);for(let s=150;s<F1-290;s+=9)post(s,-5.6);
+ line(0,150,-5.1,Y);dash(0,150,-1.7);line(150,F1-290,-1.7,W,.18);dash(150,F1-290,-2.05,3,5);line(0,150,1.9);line(150,360,3,W,.18);line(150,F1,-9);line(150,F1,-13,W);
+ dbl(150,F1-290,-5.6);for(let s=150;s<F1-290;s+=3.5){post(s,-5.6);strip(Y,s,s+.25,-5.9,-5.3,.085)}
  num(140,0,'50');num(140,-3.4,'50');
- for(const s of[215,262])for(let i=0;i<8;i++)strip(W,s+i*1.3,s+i*1.3+.55,-4.9,1.8,.09);
- word(232,0,'慢');word(232,-3.4,'慢');word(278,0,'慢');
- dash(300,F1-290,1.7,2,2,.3);line(300,F1-290,5.6);
- arrow(350,-3.4,'sl');arrow(350,0,'s');arrow(350,3.4,'sr');word(365,0,'東');word(365,-3.4,'西');arrow(420,-3.4,'sl');arrow(420,0,'s');arrow(420,3.4,'sr');
+ for(const s of[212,266])for(let i=0;i<5;i++)strip(W,s+i*.7,s+i*.7+.22,-5.1,2.9,.09);
+ word(232,0,'慢');word(232,-3.4,'慢');word(286,0,'慢');word(286,-3.4,'慢');
+ dash(150,F1-290,1.7,1.6,2.4,.32);line(360,F1-290,5.6);
+ arrow(350,-3.4,'sl');arrow(350,0,'s');word(365,0,'東');word(365,-3.4,'西');arrow(420,-3.4,'sl');arrow(420,0,'s');arrow(420,3.4,'sr');
  // gore where the right branch leaves
  for(let s=F1-290;s<F1-240;s+=3.5)strip(W,s,s+.8,2.8,6,.08);
  dbl(F1-290,F1-60,-2.4);for(let s=F1-290;s<F1-60;s+=7)post(s,-2.4);line(F1-290,F1,2.6);line(F1-290,F1-60,-9.4);
@@ -282,13 +282,17 @@ function branch(s,u){const side=u<0?-1:1,c=section(s),edge=side>0?c.R:c.L;
  for(const d of[1.6,4,7,10]){const p=P(s,edge+side*d);const n=segs.length&&near(p[0],p[2],p[1]);if(n&&n.o<1.5&&Math.abs(n.y-p[1])<4&&!onRoute(n.qx,n.qz,n.y,.3))return true}return false}
 // ---------- barriers, poles, signals, bridges, landmarks ----------
 const rndS=s=>{const v=Math.sin(s*12.9898)*43758.5453;return v-Math.floor(v)};
+function redBlock(s0,s1,u_){const m=mat('brick',()=>new THREE.MeshLambertMaterial({side:2,map:tex(128,128,k=>{k.fillStyle='#8e4438';k.fillRect(0,0,128,128);k.fillStyle='#a2584a';for(let y=0;y<128;y+=6)k.fillRect(0,y,128,1);k.fillStyle='#d8d5cc';k.fillRect(18,30,92,62);k.fillStyle='#35434a';k.fillRect(23,35,82,52);k.strokeStyle='#9aa0a2';k.lineWidth=2;for(let x=36;x<105;x+=13){k.beginPath();k.moveTo(x,35);k.lineTo(x,87);k.stroke()}k.fillStyle='#c9c6bd';k.fillRect(0,0,128,7)})}));
+ const q=at(s0),base=q.g-q.y,top=19,fl=Math.round((top-base)/3.2),V=(s_,v,y_)=>P(s_,v,y_),face=(a,b,c,d,n)=>quad(m,a,b,c,d,[0,0,n,0,0,fl,n,fl]);
+ face(V(s0,u_,base),V(s1,u_,base),V(s0,u_,top),V(s1,u_,top),14);for(const s_ of[s0,s1])face(V(s_,u_-11,base),V(s_,u_,base),V(s_,u_-11,top),V(s_,u_,top),3);
+ quad(color(0x77706a),V(s0,u_,top),V(s1,u_,top),V(s0,u_-11,top),V(s1,u_-11,top));for(let s_=s0+3;s_<s1-6;s_+=13)box(color(0x8a3f34),s_,s_+6,u_-8,u_-3,top,top+2.6)}
 function buildFurniture(){
- const green=mat('gfence',()=>new THREE.MeshLambertMaterial({side:2,transparent:true,opacity:.92,map:tex(64,64,k=>{k.fillStyle='#7ea886';k.fillRect(0,0,64,64);k.fillStyle='#59825f';for(let i=0;i<64;i+=8)k.fillRect(i,0,3,64);k.fillStyle='#c9d4cd';k.fillRect(0,0,64,4)})}));
+ const green=mat('gfence',()=>new THREE.MeshLambertMaterial({side:2,transparent:true,opacity:.92,map:tex(64,64,k=>{k.fillStyle='#9dbd8c';k.fillRect(0,0,64,64);k.fillStyle='#759a68';for(let i=0;i<64;i+=8)k.fillRect(i,0,3,64);k.fillStyle='#c9d4cd';k.fillRect(0,0,64,4)})}));
  const conc=color(0xa9a8a1),steel=color(0x9aa0a4),dark=color(0x2a2e31),rust=color(0x5a4038),blue=color(0x2f5fa8);
  // viaduct walls, guard rail, piers
  for(const[s0,s1,u,h]of[[0,F1-30,null,2.4],[0,F1-30,'R',2.4]]){for(let s=s0;s<s1;s+=STEP){const c=section(s),v=u?c.R+.25:c.L-.25,e=s+STEP;if(branch(s,u?c.R+1.6:c.L-1.6))continue;fence(conc,s,e,v,0,.8);fence(green,s,e,v,.8,h,4)}}
  for(let s=0;s<F1-40;s+=4){const c=section(s);if(branch(s,c.R+1.6))continue;box(steel,s,s+.12,c.R-.05,c.R+.05,0,.8)}
- for(let s=0;s<F1-40;s+=STEP){const c=section(s);if(branch(s,c.R+1.6))continue;fence(steel,s,s+STEP,c.R,.55,.75)}
+ for(let s=0;s<F1-40;s+=STEP){const c=section(s);if(branch(s,c.R+1.6))continue;fence(steel,s,s+STEP,c.R,.55,.75);fence(steel,s,s+STEP,c.R,.2,.38)}
  for(let s=10;s<F1-80;s+=28){const q=at(s),c=section(s);if(q.y-q.g>3)box(conc,s,s+2,(c.L+c.R)/2-1.5,(c.L+c.R)/2+1.5,q.g-q.y,-.6)}
  for(let s=0;s<F1-40;s+=STEP){const c=section(s);strip(conc,s,s+STEP,c.L-.3,c.R+.3,-.9);if(!branch(s,c.L-1.6))fence(conc,s,s+STEP,c.L-.3,-.9,0);if(!branch(s,c.R+1.6))fence(conc,s,s+STEP,c.R+.3,-.9,0)}
  // curved street lamps and utility poles
@@ -304,10 +308,15 @@ function buildFurniture(){
  // green direction gantry and 40 limit
  const board=(s,u,w,h,y,bg,lines)=>{const m=mat('g'+lines.join(),()=>new THREE.MeshBasicMaterial({map:tex(512,Math.round(512*h/w),k=>{const H=Math.round(512*h/w);k.fillStyle=bg;k.fillRect(0,0,512,H);k.strokeStyle='#fff';k.lineWidth=6;k.strokeRect(6,6,500,H-12);k.fillStyle='#fff';k.textAlign='center';k.textBaseline='middle';lines.forEach((t,i)=>{k.font='900 '+Math.min(64,H/lines.length*.62)+'px sans-serif';k.fillText(t,256,(i+.5)*H/lines.length,490)})})}));quad(m,P(s,u-w/2,y),P(s,u+w/2,y),P(s,u-w/2,y+h),P(s,u+w/2,y+h))};
  const gantry=s=>{const c=section(s);for(const u of[c.L-.5,c.R+.5])box(steel,s+.3,s+.6,u-.15,u+.15,0,8.4);for(const y of[6.9,8.2])box(steel,s+.3,s+.5,c.L-.5,c.R+.5,y,y+.15)};
- gantry(318);board(318,1.6,5.4,2.9,5.9,'#157a4a',['↑ 東岸高架橋','↑ ② 濱海公路','西岸高架橋 ↗']);board(318,-5.8,3.8,1.6,6.2,'#1c5fa8',['↑ 基隆車站','基隆廟口夜市']);
+ const sb=(s_,u_,w,h,y_,bg,rows)=>{const m=mat('sb'+rows.join(),()=>new THREE.MeshBasicMaterial({side:2,map:tex(512,Math.round(512*h/w),k=>{const H=Math.round(512*h/w),rh=H/rows.length;rows.forEach((r,i)=>{const[zh,en,col]=r.split('|');k.fillStyle=col||bg;k.fillRect(0,i*rh,512,rh);k.strokeStyle='#fff';k.lineWidth=5;k.strokeRect(5,i*rh+5,502,rh-10);k.fillStyle='#fff';k.textAlign='center';k.textBaseline='middle';k.font='900 '+Math.min(64,rh*.5)+'px sans-serif';k.fillText(zh,256,i*rh+rh*.38,480);k.font='700 '+Math.min(30,rh*.24)+'px sans-serif';k.fillText(en||'',256,i*rh+rh*.77,480)})})}));quad(m,P(s_,u_-w/2,y_),P(s_,u_+w/2,y_),P(s_,u_-w/2,y_+h),P(s_,u_+w/2,y_+h))};
+ gantry(318);for(let y_=6.9;y_<8.2;y_+=.3){const c_=section(318),f=(y_-6.9)/1.3;for(let u_=c_.L;u_<c_.R;u_+=1.9)box(steel,318.35,318.45,u_+f*.95-.07,u_+f*.95+.07,y_,y_+.3)}
+ sb(318,1.1,5,3.8,5.5,'#157a4a',['↑ 東岸高架橋|Dong-an Viaduct','↑ ② 濱海公路|Coast Freeway','西岸高架橋 ↗|Shi-an Viaduct']);
+ sb(318,-6.3,4.4,2.2,6,'#1c5fa8',['↑ 基隆車站|Keelung Station','↑ 基隆廟口夜市|Keelung Night Market|#6b4328']);
+ box(steel,318,318.12,3.7,3.82,0,6);sb(317.9,3.75,.75,3.4,2.4,'#157a4a',['西','岸','高','架','橋','靠','右']);sb(317.8,4.75,1.2,2.6,2.9,'#1c4f9c',['P','西','三','↗']);
  const sign40=mat('s40',()=>new THREE.MeshBasicMaterial({transparent:true,map:tex(128,128,k=>{k.fillStyle='#fff';k.beginPath();k.arc(64,64,60,0,7);k.fill();k.strokeStyle='#d5271c';k.lineWidth=13;k.beginPath();k.arc(64,64,54,0,7);k.stroke();k.fillStyle='#111';k.font='900 60px sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText('40',64,68)})}));
- quad(sign40,P(317.8,-2.6,6.5),P(317.8,-1.2,6.5),P(317.8,-2.6,7.9),P(317.8,-1.2,7.9));
+ quad(sign40,P(317.8,-3.5,6.4),P(317.8,-1.6,6.4),P(317.8,-3.5,8.3),P(317.8,-1.6,8.3));
  const girder=color(0x6f9a90);
+ redBlock(400,452,-30);
  // footbridge and the western viaduct across the road
  const across=(s,y,t,m,u0,u1)=>{box(m,s,s+3,u0,u1,y,y+t);for(const u of[u0,u1-1])box(conc,s+.5,s+2.5,u,u+1,-.5,y)};
  across(C2-34,5.6,1.3,color(0x78a8ab),-6.5,22);
@@ -476,7 +485,7 @@ function connected(x,z){if(!links){links=new Map();for(const s of segs)for(const
 
 
 // keep open-data buildings clear of the hand-built frontage and the roads
-function clearOfRoute(e){return!e.geometry.some(p=>{const[x_,z_]=toXZ(p.lat,p.lon);for(const q of grid.get(Math.floor(x_/40)+','+Math.floor(z_/40))||[]){const dx=x_-q.x,dz=z_-q.z;if(Math.abs(dx*q.dx+dz*q.dz)>4)continue;const u=-dx*q.dz+dz*q.dx,c=section(q.s),m=q.s>F1?11:5;if(u>c.L-m&&u<c.R+m)return true}return false})}
+function clearOfRoute(e){return!e.geometry.some(p=>{const[x_,z_]=toXZ(p.lat,p.lon);for(const q of grid.get(Math.floor(x_/40)+','+Math.floor(z_/40))||[]){const dx=x_-q.x,dz=z_-q.z;if(Math.abs(dx*q.dx+dz*q.dz)>4)continue;const u=-dx*q.dz+dz*q.dx,c=section(q.s),m=q.s>F1?11:5;if(u>c.L-m&&u<c.R+m||q.s>396&&q.s<456&&u<-28&&u>-43)return true}return false})}
 function buildCity(els){
  const extra=fillFrontage(els);
  buildBuildings(els.concat(extra).filter(e=>!e.tags?.building||(e.geometry&&clearOfRoute(e))))}
