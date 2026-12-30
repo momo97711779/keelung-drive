@@ -138,7 +138,7 @@ function buildRoads(els){
 
  levelFreeway(ways,nodes);
 
- const parapet=[],road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
+ const red=[],parapet=[],road=[],white=[],yellow=[],walk=[],poles=[],heads=[],pillars=[],barrier=[],posts=[],lamps=[],lights=[[],[],[]],arms=[];
  const at=(a,b,f)=>({x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,z:a.z+(b.z-a.z)*f});
  const dirOf=(a,b)=>{const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;return[dx/l,dz/l]};
  // point `off` metres to the right of travel direction a->b
@@ -161,9 +161,8 @@ function buildRoads(els){
      const split=w.one?0:w.lanes/2;
      if(!w.one&&W>6)for(const e of[-.14,.14])quad(yellow,p,c,e,.13,.08);
      for(let j=1;j<w.lanes;j++){if(!w.one&&j==split)continue;if(run%10<4)quad(white,p,c,-(w.lanes*lw)/2+j*lw,.14,.07)}
-     if(named>70&&name&&W>8&&mid>8&&mid<len-8){named=0;paint.push({text:name,p,d,off:w.one?0:W/4,y:.09,col:'#eee'})}
-     else if(named>35&&named<39&&(free||t.maxspeed))paint.push({text:t.maxspeed||'50',p,d,off:w.one?0:W/4,y:.09,col:'#f0b323'})}
-    if(!w.ramp&&!high&&!free)for(const e of[-1,1])edges.push({list:walk,a:p,b:c,off:e*(W/2+1.1),way:w});
+     if(named>35&&named<39&&(free||t.maxspeed))paint.push({text:t.maxspeed||'50',p,d,off:w.one?0:W/4,y:.09,col:'#f0b323'})}
+    if(!w.ramp&&!high&&!free)for(const e of[-1,1]){edges.push({list:walk,a:p,b:c,off:e*(W/2+1.1),way:w});if(W>=9&&mid>clearA&&mid<len-clearB)quad(red,p,c,e*(W/2-.12),.16,.09)}
     if(high&&!free){for(const e of[-1,1])edges.push({list:barrier,a:p,b:c,off:e*(W/2+.1),way:w})}
     if(high){if(pier>24){pier=0;pillars.push([p.x,ground(p.x,p.z),p.z,p.y-ground(p.x,p.z)])}}
     if(free)fwp.push({a:p,b:c,d,W,high,way:w,line:mid>clearA&&mid<len-clearB});
@@ -173,10 +172,16 @@ function buildRoads(els){
     const dd=dirOf(M,N),back=Math.min(len-1,N.w/2+1),q=at(N,M,back/len),q2=at(N,M,Math.min(len,back+3)/len),stop=at(N,M,Math.min(len,back+4.2)/len),stop2=at(N,M,Math.min(len,back+4.6)/len);
     const half=w.one?W/2:W/4,off=w.one?0:W/4;
     for(let j=-W/2+.8;j<W/2-.4;j+=1.3)quad(white,q2,q,j,.6,.1);
-    quad(white,stop2,stop,off,half*2-.5,.1);
+    const P=m=>at(N,M,Math.min(len,back+m)/len),lanes=Math.max(1,w.one?w.lanes:Math.floor(w.lanes/2)),lw=(half*2)/lanes,boxed=W>=8&&len>back+16,stopAt=boxed?8.6:4.2;
+    quad(white,P(stopAt+.4),P(stopAt),off,half*2-.5,.1);
+    if(boxed){quad(white,P(4.6),P(4.3),off,half*2-.5,.1);for(const e of[-1,1])quad(white,P(8.6),P(4.3),off+e*(half-.3),.14,.1);
+     paint.push({text:'moto',p:P(6.4),d:dd,off,y:.11,col:'#eee'});
+     const turns=(t['turn:lanes']||'').split('|');
+     for(let j=0;j<lanes;j++){const o=off-half+(j+.5)*lw,turn=turns.length==lanes?turns[j]:'';
+      paint.push({text:turn.startsWith('left')?'al':turn.startsWith('right')?'ar':'as',p:P(stopAt+5),d:dd,off:o,y:.1,col:'#eee'});
+      if(lanes>1&&j==0&&len>back+28)paint.push({text:'禁行機車',p:P(stopAt+15),d:dd,off:o,y:.1,col:'#eee'})}}
     const base=side(q,dd,W/2+.5);poles.push([base[0],base[1]+3,base[2]]);arms.push({x:base[0],y:base[1]+5.8,z:base[2],d:dd,len:Math.min(7,W/2+1)});
     const head=side(q,dd,W/2-Math.min(5,half),5.5);heads.push({p:head,d:dd});
-    const ar=at(N,M,Math.min(len,back+12)/len);if(len>back+14)paint.push({text:'↑',p:ar,d:dd,off,y:.1,col:'#eee'});
     if(W>=10&&len>25&&name)gantry(at(N,M,Math.min(len,back+16)/len),dd,W,name)}
   }
   disc(nodes.get(w.nodes[0]),W/2,-.01);disc(nodes.get(w.nodes[w.nodes.length-1]),W/2,-.01)}
@@ -201,7 +206,7 @@ function buildRoads(els){
  const lam=(color,o={})=>new THREE.MeshLambertMaterial({color,side:2,...o});
  const grain=tex(128,128,k=>{k.fillStyle='#55575a';k.fillRect(0,0,128,128);for(let i=0;i<2600;i++){const v=74+Math.random()*22|0;k.fillStyle=`rgb(${v},${v},${v+2})`;k.fillRect(Math.random()*128,Math.random()*128,1.5,1.5)}});
  const ag=new THREE.BufferGeometry(),auv=[];for(let i=0;i<road.length;i+=3)auv.push(road[i]/3,road[i+2]/3);ag.setAttribute('position',new THREE.Float32BufferAttribute(road,3));ag.setAttribute('uv',new THREE.Float32BufferAttribute(auv,2));ag.computeVertexNormals();S.add(new THREE.Mesh(ag,new THREE.MeshLambertMaterial({map:grain,side:2})));
- flat(white,lam(0xe8e8e2));flat(yellow,lam(0xe6a823));flat(walk,lam(0x8e8b85));flat(barrier,lam(0xa9c7b4,{transparent:true,opacity:.8}));flat(parapet,lam(0xa7a8a3));
+ flat(white,lam(0xe8e8e2));flat(red,lam(0xc2362b));flat(yellow,lam(0xe6a823));flat(walk,lam(0x8e8b85));flat(barrier,lam(0xa9c7b4,{transparent:true,opacity:.8}));flat(parapet,lam(0xa7a8a3));
  instances(new THREE.CylinderGeometry(.09,.14,10,6),0x8a9095,lamps.map(q=>[q[0],q[1]+5,q[2]]));instances(new THREE.BoxGeometry(.7,.25,.7),0xd8dcde,lamps.map(q=>[q[0],q[1]+10.1,q[2]]));
  instances(new THREE.CylinderGeometry(.07,.09,.9,6),0xf26a1b,posts);instances(new THREE.CylinderGeometry(.12,.15,6,8),0x9aa0a4,poles);
  for(const m of arms){const o=new THREE.Mesh(new THREE.BoxGeometry(m.len,.16,.16),lam(0x9aa0a4));o.position.set(m.x+m.d[1]*m.len/2,m.y,m.z-m.d[0]*m.len/2);o.rotation.y=Math.atan2(m.d[0],m.d[1]);S.add(o)}
@@ -209,9 +214,15 @@ function buildRoads(els){
  for(const h of heads){const g=new THREE.Group();g.add(new THREE.Mesh(hg,lam(0x1c1f22)));[0x2bd66b,0x4a3a10,0x4a1512].forEach((c,i)=>{const m=new THREE.Mesh(dot,new THREE.MeshBasicMaterial({color:c}));m.position.set((i-1)*.5,0,-.19);m.rotation.y=Math.PI;g.add(m)});g.position.set(...h.p);g.rotation.y=Math.atan2(h.d[0],h.d[1]);S.add(g)}
  const pm=lam(0x9a9e9f);for(const[x,y,z,h]of pillars){const m=new THREE.Mesh(new THREE.BoxGeometry(2,h-.3,2),pm);m.position.set(x,y+(h-.3)/2,z);S.add(m)}
  const cache=new Map();
- for(const q of paint){const key=q.text+q.col;let mat=cache.get(key);if(!mat){const ch=[...q.text],num=/^[\d↑]+$/.test(q.text),h=num?256:ch.length*128;mat={n:num?1:ch.length,m:new THREE.MeshBasicMaterial({map:tex(128,h,k=>{k.fillStyle=q.col;k.textAlign='center';k.textBaseline='middle';
-     if(num){k.save();k.translate(64,128);k.scale(1,2.3);k.font=`900 ${q.text=='↑'?110:82}px sans-serif`;k.fillText(q.text,0,0,124);k.restore()}else{k.font='900 104px sans-serif';ch.forEach((c,i)=>k.fillText(c,64,(ch.length-1-i)*128+64))}}),transparent:true,depthWrite:false})};cache.set(key,mat)}
-  const L=mat.n==1?5:mat.n*2.6,g=new THREE.PlaneGeometry(2.4,L);g.rotateX(-Math.PI/2);const m=new THREE.Mesh(g,mat.m);m.position.set(...side(q.p,q.d,q.off,q.y));m.rotation.y=Math.atan2(-q.d[0],-q.d[1]);S.add(m)}}
+ for(const q of paint){const key=q.text+q.col;let mat=cache.get(key);if(!mat){const icon=/^(as|al|ar|moto)$/.test(q.text),num=/^\d+$/.test(q.text),ch=[...q.text],h=icon||num?256:ch.length*128;
+   mat={L:q.text=='moto'?3:icon||num?5:ch.length*2,w:q.text=='moto'?2:q.text[0]=='a'?1.6:2.2,m:new THREE.MeshBasicMaterial({map:tex(128,h,k=>{k.fillStyle=k.strokeStyle=q.col;k.textAlign='center';k.textBaseline='middle';
+    const poly=pts=>{k.beginPath();pts.forEach(([x,y],i)=>i?k.lineTo(x,y):k.moveTo(x,y));k.fill()};
+    if(q.text=='as')poly([[64,6],[104,90],[78,90],[78,250],[50,250],[50,90],[24,90]]);
+    else if(q.text=='al'||q.text=='ar'){if(q.text=='ar'){k.translate(128,0);k.scale(-1,1)}poly([[4,62],[52,8],[52,40],[104,40],[104,250],[76,250],[76,88],[52,88],[52,120]])}
+    else if(q.text=='moto'){k.lineWidth=10;for(const y of[64,192]){k.beginPath();k.ellipse(64,y,20,34,0,0,7);k.stroke()}k.fillRect(52,92,24,76);k.fillRect(24,74,80,12)}
+    else if(num){k.translate(64,128);k.scale(1,2.3);k.font='900 82px sans-serif';k.fillText(q.text,0,0,124)}
+    else{k.font='900 100px sans-serif';ch.forEach((c,i)=>k.fillText(c,64,(ch.length-1-i)*128+64))}}),transparent:true,depthWrite:false})};cache.set(key,mat)}
+  const g=new THREE.PlaneGeometry(mat.w,mat.L);g.rotateX(-Math.PI/2);const m=new THREE.Mesh(g,mat.m);m.position.set(...side(q.p,q.d,q.off,q.y));m.rotation.y=Math.atan2(-q.d[0],-q.d[1]);S.add(m)}}
 
 // both directions of a freeway sit on one deck: pull side-by-side carriageways to a common height
 function levelFreeway(ways,nodes){const fw=ways.filter(w=>/^motorway/.test(w.tags.highway)),sg=[],info=new Map();
@@ -301,6 +312,18 @@ function near(x,z,y){let list=grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL)
   if(!best||score<best.score)best={score,o,d,qx,qz,y:qy,s}}};
  scan(list);if(!best)scan(segs);return best}
 
+// ---------- connectivity ----------
+let links=null,current=null;
+const ek=p=>p.x.toFixed(1)+','+p.z.toFixed(1)+','+p.y.toFixed(1);
+function connected(x,z){if(!links){links=new Map();for(const s of segs)for(const p of[s.a,s.b]){const k=ek(p);if(!links.has(k))links.set(k,[]);links.get(k).push(s)}}
+ if(current){const mx=(current.a.x+current.b.x)/2,mz=(current.a.z+current.b.z)/2;if(Math.hypot(mx-x,mz-z)>30)current=null}
+ if(!current)current=near(x,z,y).s;
+ const seen=new Map([[current,0]]),q=[current];let best=null;
+ for(let h=0;h<q.length;h++){const s=q[h],dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=Math.max(0,Math.min(1,((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1))),qx=s.a.x+dx*t,qz=s.a.z+dz*t,d=Math.hypot(x-qx,z-qz),score=d-s.w/2+(s==current?-.05:0);
+  if(!best||score<best.score)best={score,d,qx,qz,y:s.a.y+(s.b.y-s.a.y)*t,s};
+  const reach=seen.get(s)+Math.hypot(dx,dz);if(reach<24)for(const p of[s.a,s.b])for(const n of links.get(ek(p))||[])if(!seen.has(n)){seen.set(n,reach);q.push(n)}}
+ current=best.s;return best}
+
 // ---------- landmarks ----------
 function sign(text,x,z,h,w,bg){const c=document.createElement('canvas');c.width=512;c.height=128;const k=c.getContext('2d');if(bg){k.fillStyle=bg;k.fillRect(0,0,512,128)}k.fillStyle='#fff';k.font='900 '+(bg?76:110)+'px sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText(text,256,68,500);
  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.position.set(x,ground(x,z)+h,z);s.scale.set(w,w/4,1);S.add(s);return s}
@@ -338,7 +361,7 @@ function findSpawn(){const goal=goals[0],k=p=>Math.round(p.x*10)+','+Math.round(
  const far=p=>Math.hypot(p.x-goal.x,p.z-goal.z),ok=segs.filter(s=>seen.has(k(s.b)));
  const hw=ok.filter(s=>s.hw=='motorway'),s=(hw.length?hw:ok.length?ok:segs).reduce((m,c)=>far(c.a)>far(m.a)?c:m);
  return{x:s.a.x,z:s.a.z,y:s.a.y,a:Math.atan2(s.b.x-s.a.x,s.b.z-s.a.z)}}
-function reset(){({x,z,y,a}=spawn);v=0;g=0;t=0;car.position.set(x,y,z);C.position.set(x-Math.sin(a)*10,y+5,z-Math.cos(a)*10)}
+function reset(){current=null;({x,z,y,a}=spawn);v=0;g=0;t=0;car.position.set(x,y,z);C.position.set(x-Math.sin(a)*10,y+5,z-Math.cos(a)*10)}
 const KEYS={ArrowUp:'u',w:'u',ArrowDown:'d',s:'d',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'};
 for(const e of['keydown','keyup'])addEventListener(e,ev=>{const k=KEYS[ev.key]||KEYS[ev.key.toLowerCase()];if(k){key[k]=e=='keydown';ev.preventDefault()}});
 for(const[id,k]of[['bl','l'],['br','r'],['bg','u'],['bb','d']]){const b=$(id);b.onpointerdown=e=>{key[k]=true;b.classList.add('on');b.setPointerCapture(e.pointerId)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{key[k]=false;b.classList.remove('on')}}
@@ -360,7 +383,7 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/
   if(key.u)v+=9*dt;if(key.d)v-=(v>0?22:7)*dt;v*=1-(key.u?.22:.5)*dt;v=Math.max(-7,Math.min(30,v));
   const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Math.min(1,v/7))/(1+Math.abs(v)/28);
   const steps=2;for(let i=0;i<steps;i++){x+=Math.sin(a)*v*dt/steps;z+=Math.cos(a)*v*dt/steps;
-   const n=near(x,z,y),max=Math.max(1,n.s.w/2-1);if(n.d>max){x=n.qx+(x-n.qx)*max/n.d;z=n.qz+(z-n.qz)*max/n.d;v*=1-.8*dt}
+   const n=connected(x,z),max=Math.max(1,n.s.w/2-1);if(n.d>max){x=n.qx+(x-n.qx)*max/n.d;z=n.qz+(z-n.qz)*max/n.d;v*=1-.8*dt}
    y=n.y}
   const q=goals[g];if(q&&Math.hypot(x-q.x,z-q.z)<12&&Math.abs(y-q.y)<5){g++;if(g==goals.length){run=false;const s=t.toFixed(1);result=`我在「開進基隆」花 ${s} 秒，從國道一路開到廟口！`;$('h').textContent='抵達！';$('p').textContent=`成績 ${s} 秒`;$('start').textContent='再跑一次';$('share').hidden=false;$('share').textContent='複製成績';$('panel').hidden=false;for(const k in key)key[k]=false}}
  }
