@@ -328,7 +328,7 @@ function buildFurniture(){
  quad(sign40,P(317.8,-3.5,6.4),P(317.8,-1.6,6.4),P(317.8,-3.5,8.3),P(317.8,-1.6,8.3));
  const girder=color(0x6f9a90);
  redBlock(400,452,-30);
- {const beige=color(0xd6cbab);for(const[ps,pu,top]of[[566,6.4,7.2-1.9],[622,-19,8.5-1.9]]){const q=at(ps),base=q.g-q.y;box(beige,ps,ps+2.6,pu-1.1,pu+1.1,base,top-1.2);box(beige,ps-.3,ps+2.9,pu-2.6,pu+2.6,top-1.2,top)}}
+ {const beige=color(0xd6cbab);for(const[ps,pu,top]of[[566,6.4,7.2-1.9],[622,-19,8.5-1.9]]){const q=RT[Math.round(ps/STEP)],base=q.g-q.y;box(beige,ps,ps+2.6,pu-1.1,pu+1.1,base,top-1.2);box(beige,ps-.3,ps+2.9,pu-2.6,pu+2.6,top-1.2,top)}}
  // footbridge and the western viaduct across the road
  const across=(s,y,t,m,u0,u1)=>{box(m,s,s+3,u0,u1,y,y+t);for(const u of[u0,u1-1])box(conc,s+.5,s+2.5,u,u+1,-.5,y)};
  across(C2-34,5.6,1.3,color(0x78a8ab),-6.5,22);
