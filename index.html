@@ -98,6 +98,7 @@ function buildRoute(){const n=ENC.split(' ').map(Number),pts=[];let la=2512000,l
  const raw=[];let carry=0;for(let i=1;i<pts.length;i++){const[ax,az]=pts[i-1],[bx,bz]=pts[i],l=Math.hypot(bx-ax,bz-az);let t=carry;for(;t<l;t+=STEP)raw.push([ax+(bx-ax)*t/l,az+(bz-az)*t/l]);carry=t-l}
  // round the corners
  for(let i=0;i<raw.length;i++){const k=Math.min(4,i,raw.length-1-i);let x=0,z=0;for(let j=i-k;j<=i+k;j++){x+=raw[j][0];z+=raw[j][1]}RT.push({x:x/(2*k+1),z:z/(2*k+1)})}
+ for(let pass=0;pass<2;pass++){const src=RT.map(q=>({x:q.x,z:q.z}));for(let i=1;i<Math.min(400,RT.length-31);i++){const k=Math.min(28,i),w=Math.min(1,(400-i)/50);let x=0,z=0;for(let j=i-k;j<=i+k;j++){x+=src[j].x;z+=src[j].z}RT[i].x+=(x/(2*k+1)-RT[i].x)*w;RT[i].z+=(z/(2*k+1)-RT[i].z)*w}}
  RT.forEach((q,i)=>{const a=RT[Math.max(0,i-1)],b=RT[Math.min(RT.length-1,i+1)],l=Math.hypot(b.x-a.x,b.z-a.z)||1;q.dx=(b.x-a.x)/l;q.dz=(b.z-a.z)/l;q.s=i*STEP});
  LEN=(RT.length-1)*STEP;
  const sOf=(lat,lon)=>{const[x,z]=toXZ(lat,lon);return RT.reduce((m,q)=>Math.hypot(q.x-x,q.z-z)<Math.hypot(m.x-x,m.z-z)?q:m).s};
@@ -114,8 +115,8 @@ const P=(s,u,dy=0)=>{const q=at(s);return[q.x-q.dz*u,q.y+dy,q.z+q.dx*u]};
 function section(s){
  const wr=2.2+4*Math.max(0,Math.min(1,(s-250)/150)); // the right wall peels away and a lane appears
  if(s<150)return{L:-13.4,R:wr,lo:-4.6,hi:1.3,kind:'fwy',med:-5.6};
- if(s<F1-50){const R=s<440?wr:s<625?2.4:s<660?2.4-3.8*(s-625)/35:s<F1-80?-1.4:-1.4+4.4*Math.min(1,(s-F1+80)/40);return{L:-13.4,R,lo:-4.6,hi:s<440?wr-1.1:Math.max(-2.3,R-.8),kind:'fwy',med:-5.6}}
- if(s<F1){const k=(s-(F1-50))/50;return{L:-13.4+3.4*k,R:3,lo:-4.6+3.6*k,hi:2,kind:'ramp',med:-5.6+3.2*k}}
+ if(s<F1-50){const R=s<440?wr:s<624?2.4:s<640?2.4-3.8*(s-624)/16:-1.4;return{L:-13.4,R,lo:-4.6,hi:s<440?wr-1.1:Math.max(-2.3,R-.8),kind:'fwy',med:-5.6}}
+ if(s<F1){const k=(s-(F1-50))/50;return{L:-13.4+3.4*k,R:-1.4+4.4*Math.max(0,(s-F1+24)/24),lo:-4.6+3.6*k,hi:2,kind:'ramp',med:-5.6+3.2*k}}
  if(s<F1+34)return{L:-10,R:8,lo:-1,hi:2.5,kind:'cross'};
  if(s<C1-14)return{L:-9,R:5.4,lo:-1,hi:3.8,kind:'xiao',walk:2.4};
  if(s<C1+22)return{L:-9,R:12,lo:-2,hi:6,kind:'cross'};
@@ -161,7 +162,7 @@ function buildRoad(){
   if(c.walk){strip(walk,s,e,c.L-c.walk,c.L,.16);fence(conc,s,e,c.L,0,.16);if(c.kind!='zhong'){strip(walk,s,e,c.R,c.R+c.walk,.16);fence(conc,s,e,c.R,0,.16)}}}
  // ---- freeway ----
  const post=(s,u)=>box(posts,s,s+.18,u-.09,u+.09,0,.85);
- dash(0,150,-1.7);line(150,480,-1.7,W,.18);dash(150,480,-2.05,3,5);dash(480,612,-1.7,4,6);for(let k=0;k<F1;k+=STEP)line(k,k+STEP,section(k).R-.4,W,.18);line(0,F1-110,-9);for(let k=0;k<F1;k+=STEP)line(k,k+STEP,section(k).L+.4);
+ dash(0,150,-1.7);line(150,480,-1.7,W,.18);dash(150,480,-2.05,3,5);dash(480,600,-1.7,4,6);for(let k=0;k<F1;k+=STEP)line(k,k+STEP,section(k).R-.4,W,.18);line(0,F1-110,-9);for(let k=0;k<F1;k+=STEP)line(k,k+STEP,section(k).L+.4);
  for(let k=0;k<F1;k+=3.5){const m=section(k).med;dbl(k,Math.min(F1,k+3.5),m);post(k,m);strip(Y,k,k+.25,m-.3,m+.3,.085)}
  num(140,0,'50');num(140,-3.4,'50');
  for(const s of[212,266])for(let i=0;i<5;i++)strip(W,s+i*.7,s+i*.7+.22,-5.1,section(s).R-.4,.09);
@@ -171,11 +172,11 @@ function buildRoad(){
  word(379,-3.4,'市區');word(372,0,'東岸高架');word(372,3.4,'西岸高架');
  // where the West Bank ramp leaves: solid lines, hatching and posts
  for(let k=425;k<500;k+=STEP)line(k,k+STEP,1.75);for(let k=440;k<490;k+=3)strip(W,k,k+.6,1.9,3.1,.085);for(let k=428;k<496;k+=6)post(k,2.05);
- // the two lanes split: city to the left, East Bank curving away to the right
- for(let k=612;k<668;k+=STEP){const f=(k-612)/56;line(k,k+STEP,-1.7+.2*f,W,.18);line(k,k+STEP,-1.7+4.2*f*f,W,.18)}
- for(let k=626;k<668;k+=3.5){const f=(k-612)/56;strip(W,k,k+.5,-1.5+.2*f,-1.7+4.2*f*f,.085)}for(let k=650;k<740;k+=4)post(k,-1.55);
- dbl(F1-60,F1,2.2);for(let k=F1-60;k<F1;k+=6)post(k,2.2);
- word(F1-34,0,'禁行機車','#e6a823');arrow(F1-12,0,'s');
+ // the East Bank lane peels off onto its bridge; hatched gore and posts, then one lane only
+ const inner=q=>q<608?-1.7+(q-600)/8*2:q<616?.3+(q-608)/8*1.3:q<624?1.6+(q-616)/8*.7:2.3; // left edge of the ramp
+ for(let k=600;k<626;k+=STEP){strip(W,k,k+STEP,inner(k)-.09,inner(k)+.09,.085)}
+ line(600,640,-1.7,W,.18);for(let k=606;k<628;k+=3)strip(W,k,k+.5,-1.6,inner(k),.085);for(let k=606;k<740;k+=4)post(k,-1.5);
+ word(F1-34,-3.4,'禁行機車','#e6a823');arrow(F1-12,-3.4,'s');
  // ---- junction at the foot of the viaduct ----
  zebra(F1+1,-9,7);stopBox(F1-8,-1.8,2);zebra(F1+29,-9,7);
  // ---- Xiao 2nd road ----
