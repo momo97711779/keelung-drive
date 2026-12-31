@@ -513,13 +513,19 @@ const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0xdbe9f2
 // ---------- game: follow the route, or turn off onto any connected road ----------
 let s=0,u=0,a=0,v=0,g=0,t=0,x=0,y=0,z=0,run=false,view=0,result='',ready=false,off=false,pitch=0;const key={};
 const heading=q=>Math.atan2(q.dx,q.dz),wrap=d=>Math.atan2(Math.sin(d),Math.cos(d));
-function place(){const p=P(s,u);x=p[0];y=p[1];z=p[2];off=false;current=null}
+function place(){const p=P(s,u);x=p[0];y=p[1];z=p[2];off=false;current=null;ramp=false}
+let ramp=false,west=null;
+// nearest piece of the West Bank viaduct that runs the way the car is heading
+function westAt(px_,pz){west=west||segs.filter(g=>/港西/.test(g.way.tags.name||''));let best=null;for(const g of west){const dx=g.b.x-g.a.x,dz=g.b.z-g.a.z,l=Math.hypot(dx,dz)||1,dot=(dx*Math.sin(a)+dz*Math.cos(a))/l;if(dot<.6)continue;
+ const t=Math.max(0,Math.min(1,((px_-g.a.x)*dx+(pz-g.a.z)*dz)/(l*l))),qx=g.a.x+dx*t,qz=g.a.z+dz*t,d=Math.hypot(px_-qx,pz-qz),qy=g.a.y+(g.b.y-g.a.y)*t;if(Math.abs(qy-y)<2.5&&(!best||d<best.d))best={g,d,qx,qz,y:qy,h:Math.atan2(dx,dz)}}return best}
 function reset(){s=12;u=0;a=heading(at(s));v=0;g=0;t=0;pitch=0;place();car.position.set(x,y,z);C.position.set(x-Math.sin(a)*10,y+5,z-Math.cos(a)*10)}
 const routeOk=r=>r&&r.u>=r.c.lo-.4&&r.u<=r.c.hi+.4;
 function drive(dt){const st=(key.l?1:0)-(key.r?1:0);a+=st*dt*1.7*Math.max(-1,Math.min(1,v/7))/(1+Math.abs(v)/28);
  const nx=x+Math.sin(a)*v*dt,nz=z+Math.cos(a)*v*dt,oy=y,r=onRoute(nx,nz,y,2);let road=null;
- if(routeOk(r)){s=r.s;u=r.u;x=nx;z=nz;y=at(s).y;off=false;current=null;road=heading(at(s))}
- else{const peel=!off&&s>428&&s<480&&u>2.2;const n=segs.length&&(off||st||peel)?connected(nx,nz):null,g_=n&&n.s,d_=g_&&[g_.b.x-g_.a.x,g_.b.z-g_.a.z];
+ const peel=!off&&!ramp&&s>428&&s<480&&u>2.2,q_=(ramp||peel)?westAt(nx,nz):null;
+ if(q_&&q_.d<5){const k=st?0:Math.min(1,dt*2.5);x=nx+(q_.qx-nx)*k;z=nz+(q_.qz-nz)*k;y=q_.y;off=true;ramp=true;current=null;road=q_.h}
+ else if((ramp=false,routeOk(r))){s=r.s;u=r.u;x=nx;z=nz;y=at(s).y;off=false;current=null;road=heading(at(s))}
+ else{const n=segs.length&&(off||st)?connected(nx,nz):null,g_=n&&n.s,d_=g_&&[g_.b.x-g_.a.x,g_.b.z-g_.a.z];
   const wrongWay=g_&&g_.way.one&&(Math.sin(a)*d_[0]+Math.cos(a)*d_[1])*v<0;
   if(n&&!wrongWay&&n.d<g_.w/2+.3&&Math.abs(n.y-y)<3){x=nx;z=nz;y=n.y;off=true;road=Math.atan2(d_[0],d_[1]);if(Math.cos(a-road)<0)road+=Math.PI}
   else if(off&&n){const k=n.d?Math.min(1,(g_.w/2-.8)/n.d):1;x=n.qx+(nx-n.qx)*k;z=n.qz+(nz-n.qz)*k;y=n.y;v*=1-.2*dt;road=Math.atan2(d_[0],d_[1]);if(Math.cos(a-road)<0)road+=Math.PI;a=road+wrap(a-road)*Math.pow(.02,dt)}
